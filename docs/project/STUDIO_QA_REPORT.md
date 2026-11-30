@@ -562,3 +562,13 @@ Verification:
   The old default of 2 took 21.9 s; the new default of 4 takes 9.9 s.
 
 Limits: these are single runs, not a controlled benchmark. Disk speed (F:, Google Drive G:) and antivirus scanning will change absolute times. Grid-mode sheets were covered by the suite but not benchmarked. Pixel parity means no new visual-approval claim: earlier artwork-review status is unchanged. No installer was rebuilt.
+
+### Addendum — real Batch run on คุณย่าของเรา No.1 (2026-11-30)
+
+Correction to the entry above: the Desktop Batch default is `frame_cut_method='inner_edge'`. The legacy printed-frame cleanup only runs for `legacy_color`, so the frame-cleanup optimization does not affect default Batch runs. For default runs the gain comes from the PNG writer and the Parallel sheets default. The 10-sheet benchmark above used the `legacy_color` engine default.
+
+Run: `run_project` with Batch defaults, Unframed, Auto background, AI Off and Expected count 8, reading the five sources directly from `G:\My Drive\tee\MT-LINESTICKERS\คุณย่าของเรา No.1` and writing to the ignored `results/Grandma-No1-20261130-speed/`. Result: 5/5 COMPLETED, 40 prepared + 40 cut PNGs, source SHA-256 unchanged (`output/cut-performance-20261130/grandma-summary.json`).
+
+- Pixel parity: all 80 outputs have identical RGBA and mode compared with the old code (`e80da01`, run at the same time) and with the delivered `results/Grandma-No1-20261129-unframed`.
+- Speed: CPU was 99–100% busy with other processes, so wall times varied about 2× between rounds. Interleaved in-process runs of `_run_sheet`, with 5 sheets per run and imports warmed, measured CPU time old 28.62 / 35.94 / 26.75 s versus new 17.31 / 12.17 / 16.50 s, about 50% less CPU. Batch wall time with the old default of 2 workers and old code was 30.59 / 17.27 s; with the new default of 4 workers and new code it was 15.26 / 9.71 s.
+- Visual: all 16 prepared stickers were checked on the white/green/dark contact sheets for sheets 1 and 5, and captions and artwork are complete. A faint pink/magenta fringe is visible on the outer white die-cut edge on white backgrounds (`zoom.png`; for example, sheet 1 `02.png` has 1,257 partial-alpha pinkish pixels). The fringe already existed: it is pixel-identical in the 2026-11-29 delivery. Automated edge review targets cyan spill and does not flag it. It is not approved artwork.
