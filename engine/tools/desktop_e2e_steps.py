@@ -9,6 +9,10 @@ import json, os, shutil, sys, time, traceback
 from pathlib import Path
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+# The offscreen platform has no font directory of its own; use the system fonts.
+_fonts = Path(os.environ.get('WINDIR', r'C:\Windows')) / 'Fonts'
+if _fonts.is_dir():
+    os.environ.setdefault('QT_QPA_FONTDIR', str(_fonts))
 WORK = Path(sys.argv[1]).resolve()
 SRC = Path(sys.argv[2]).resolve()
 EXPECTED = int(sys.argv[3]) if len(sys.argv) > 3 else 8

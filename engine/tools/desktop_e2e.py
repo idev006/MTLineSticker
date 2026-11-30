@@ -1,4 +1,4 @@
-"""Run every Desktop function on copies of a sticker set (end-to-end check).
+r"""Run every Desktop function on copies of a sticker set (end-to-end check).
 
 Usage, from the repository root:
     .venv\Scripts\python.exe engine\tools\desktop_e2e.py WORKDIR SOURCE_FOLDER [EXPECTED_PER_SHEET]
