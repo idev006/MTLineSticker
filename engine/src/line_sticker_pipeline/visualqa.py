@@ -24,7 +24,9 @@ class VisualQaInspector:
             issues.append(f'invalid_sticker_count:{count}')
         failed=[r for r in results if r['issues']]
         report={
-            'status':'PASS' if not issues and not failed else 'REVIEW_REQUIRED',
+            'status':'REVIEW_REQUIRED',
+            'automated_status':'PASS' if not issues and not failed else 'REVIEW_REQUIRED',
+            'human_review_required':True,
             'sticker_count':count,
             'allowed_counts':list(LINE_STATIC_2026_08.allowed_counts),
             'issues':issues,
@@ -41,7 +43,10 @@ class VisualQaInspector:
         path=Path(path)
         validation=self.validator.validate(path)
         issues=list(validation.issues)
-        edge_spill,strong_spill=self._measure_edge_spill(path)
+        from .edge_review import summarize_edges
+        with Image.open(path) as im:
+            location=summarize_edges(im.convert('RGBA'))
+        edge_spill,strong_spill=location['candidate_pixels'],location['strong_pixels']
         if edge_spill > self.edge_spill_limit:
             issues.append(f'edge_background_spill:{edge_spill}')
         if strong_spill > self.strong_spill_limit:
@@ -53,34 +58,15 @@ class VisualQaInspector:
             'bytes':validation.bytes,
             'edge_background_spill_pixels':edge_spill,
             'strong_edge_background_spill_pixels':strong_spill,
+            'edge_review':location,
             'issues':issues,
         }
 
     def _measure_edge_spill(self, path: Path) -> tuple[int,int]:
+        from .edge_review import summarize_edges
         with Image.open(path) as im:
-            rgba=im.convert('RGBA')
-        pix=rgba.load()
-        w,h=rgba.size
-        alpha=rgba.getchannel('A')
-        bbox=alpha.getbbox()
-        if bbox is None:
-            return 0,0
-        edge=0
-        strong=0
-        for y in range(max(0,bbox[1]-2),min(h,bbox[3]+2)):
-            for x in range(max(0,bbox[0]-2),min(w,bbox[2]+2)):
-                r,g,b,a=pix[x,y]
-                if a <= 24:
-                    continue
-                if not self._touches_transparency(alpha,x,y,w,h):
-                    continue
-                chroma=(g-r)>18 and (b-r)>8
-                cyanish=(g>150 and b>140 and r<230)
-                if chroma and cyanish:
-                    edge+=1
-                    if a > 96:
-                        strong+=1
-        return edge,strong
+            report=summarize_edges(im.convert('RGBA'))
+        return report['candidate_pixels'],report['strong_pixels']
 
     def _touches_transparency(self, alpha: Image.Image, x: int, y: int, w: int, h: int) -> bool:
         for yy in range(max(0,y-2),min(h,y+3)):

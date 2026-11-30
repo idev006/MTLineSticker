@@ -1,0 +1,318 @@
+"""Deterministic segmentation for sticker sheets without printed grid lines.
+
+This first pass estimates a flat background from the image border and labels
+foreground connected components. Ambiguous/contacting silhouettes are reported
+for review instead of being split by a learned model.
+"""
+from __future__ import annotations
+
+import cv2
+import numpy as np
+import hashlib
+
+
+def analysis_status(report: dict, expected_count: int = 0) -> str:
+    """Apply the unframed confidence/count gate without changing candidates."""
+    if report.get('uniformity',0) < .72:
+        return 'uncertain_background'
+    count=report.get('region_count',0)
+    if (not count or report.get('overlap',False) or
+            (expected_count and count!=expected_count) or
+            report.get('unassigned_alpha_fraction',0) > .02):
+        return 'review_required'
+    return 'ok'
+
+
+def analysis_reason(report: dict, expected_count: int = 0) -> str:
+    """Explain which local condition blocks an unframed export."""
+    if report.get('uniformity', 0) < .72:
+        return f"Sheet border is not sufficiently uniform ({report.get('uniformity', 0):.2f}; minimum 0.72)"
+    count = report.get('region_count', 0)
+    if not count:
+        return 'No sticker regions detected'
+    if report.get('overlap', False):
+        return 'Detected sticker bounds overlap'
+    if expected_count and count != expected_count:
+        return f'Expected {expected_count} stickers; detected {count}'
+    if report.get('unassigned_alpha_fraction',0) > .02:
+        return 'Visible alpha outside detected stickers exceeds 2%; inspect the source'
+    return ''
+
+
+def masks_sha256(masks) -> str:
+    """Hash ordered binary masks including shape, for Inspect/Run parity checks."""
+    digest=hashlib.sha256()
+    for mask in masks:
+        array=np.ascontiguousarray(mask, dtype=np.uint8)
+        digest.update(np.asarray(array.shape,dtype=np.int64).tobytes())
+        digest.update(array.tobytes())
+    return digest.hexdigest()
+
+
+def _reading_order(regions):
+    regions.sort(key=lambda item: item[0][1])
+    rows = []
+    for item in regions:
+        if not rows or abs(item[0][1] - np.median([v[0][1] for v in rows[-1]])) > item[0][3] * .25:
+            rows.append([])
+        rows[-1].append(item)
+    return [item for row in rows for item in sorted(row, key=lambda value: value[0][0])]
+
+
+def _tight_region(mask, x, y):
+    ys, xs = np.where(mask > 0)
+    if not len(xs):
+        return None
+    left, top, right, bottom = int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+    return ((x + left, y + top, right - left, bottom - top),
+            mask[top:bottom, left:right].copy(), len(xs))
+
+
+def _recover_bridged_regions(regions):
+    """Split a double-width connected component only at a peer-supported valley."""
+    if len(regions) < 4:
+        return regions, []
+    nominal = float(np.median([rect[2] for rect, _, _ in regions]))
+    recovered, seams = [], []
+    for rect, mask, area in regions:
+        x, y, w, h = rect
+        if not 1.7 * nominal <= w <= 2.3 * nominal:
+            recovered.append((rect, mask, area))
+            continue
+        midpoint = x + w / 2
+        peer_edges = []
+        for other, _, _ in regions:
+            ox, oy, ow, oh = other
+            if other == rect or not (oy >= y + h or oy + oh <= y):
+                continue
+            peer_edges.extend(edge for edge in (ox, ox + ow)
+                              if abs(edge - midpoint) <= nominal * .15)
+        if not peer_edges:
+            recovered.append((rect, mask, area))
+            continue
+        predicted = int(round(float(np.median(peer_edges)))) - x
+        left = max(int(w * .35), predicted - 16)
+        right = min(int(w * .65), predicted + 17)
+        column_area = np.count_nonzero(mask, axis=0)
+        if left >= right:
+            recovered.append((rect, mask, area))
+            continue
+        valley = column_area[left:right]
+        minima = np.flatnonzero(valley == valley.min()) + left
+        seam = int(min(minima, key=lambda column: abs(column - predicted)))
+        left_area = int(np.count_nonzero(mask[:, :seam]))
+        right_area = area - left_area
+        if (column_area[seam] > min(h * .20, float(np.median(column_area)) * .25) or
+                min(left_area, right_area) < area * .30 or
+                not (.7 * nominal <= seam <= 1.3 * nominal) or
+                not (.7 * nominal <= w - seam <= 1.3 * nominal)):
+            recovered.append((rect, mask, area))
+            continue
+        first = _tight_region(mask[:, :seam], x, y)
+        second = _tight_region(mask[:, seam:], x + seam, y)
+        if first is None or second is None:
+            recovered.append((rect, mask, area))
+            continue
+        recovered.extend((first, second))
+        seams.append(x + seam)
+    return _reading_order(recovered), seams
+
+
+def _bounds_overlap_significantly(rects):
+    """A few pixels of overlapping boxes are harmless when masks are distinct."""
+    for index, first in enumerate(rects):
+        x, y, w, h = first
+        for second in rects[index + 1:]:
+            ox, oy, ow, oh = second
+            overlap_w = max(0, min(x + w, ox + ow) - max(x, ox))
+            overlap_h = max(0, min(y + h, oy + oh) - max(y, oy))
+            if overlap_w * overlap_h > .02 * min(w * h, ow * oh):
+                return True
+    return False
+
+
+def _detect_alpha_regions(image, expected_count: int, uniformity: float):
+    """Use visible alpha for sheets whose perimeter is transparent.
+
+    A solid alpha core separates adjacent stickers despite low-alpha halos.
+    Nearby halo pixels retain their original alpha, while distant stray pixels
+    remain outside the proposed masks and contribute to a review gate.
+    """
+    alpha = image[..., 3]
+    h, w = alpha.shape
+    visible = alpha[alpha > 16]
+    threshold = int(np.clip(round(float(np.percentile(visible, 90)) * .8), 48, 220)) if visible.size else 200
+    _, labels, stats, centroids = cv2.connectedComponentsWithStats(
+        (alpha > threshold).astype(np.uint8), 8)
+    min_area = max(400, int(h * w * .002))
+    components = sorted((i for i in range(1, len(stats)) if stats[i, cv2.CC_STAT_AREA] >= min_area),
+                        key=lambda i: int(stats[i, cv2.CC_STAT_AREA]), reverse=True)
+    major_floor = max(min_area, int(stats[components[0], cv2.CC_STAT_AREA] * .10)) if components else min_area
+    groups = [[i] for i in components if stats[i, cv2.CC_STAT_AREA] >= major_floor]
+    for satellite in (i for i in components if stats[i, cv2.CC_STAT_AREA] < major_floor):
+        cx, cy = centroids[satellite]
+        hosts = []
+        for index, group in enumerate(groups):
+            x = min(int(stats[i, cv2.CC_STAT_LEFT]) for i in group)
+            y = min(int(stats[i, cv2.CC_STAT_TOP]) for i in group)
+            right = max(int(stats[i, cv2.CC_STAT_LEFT] + stats[i, cv2.CC_STAT_WIDTH]) for i in group)
+            bottom = max(int(stats[i, cv2.CC_STAT_TOP] + stats[i, cv2.CC_STAT_HEIGHT]) for i in group)
+            if x <= cx < right and y <= cy < bottom:
+                hosts.append(index)
+        if len(hosts) == 1:
+            groups[hosts[0]].append(satellite)
+        else:
+            groups.append([satellite])
+
+    owner = np.zeros((h, w), np.int32)
+    best_distance = np.full((h, w), np.inf, np.float32)
+    kernel = np.ones((7, 7), np.uint8)
+    for order, group in enumerate(groups, 1):
+        x0 = max(0, min(int(stats[i, cv2.CC_STAT_LEFT]) for i in group) - 3)
+        y0 = max(0, min(int(stats[i, cv2.CC_STAT_TOP]) for i in group) - 3)
+        x1 = min(w, max(int(stats[i, cv2.CC_STAT_LEFT] + stats[i, cv2.CC_STAT_WIDTH]) for i in group) + 3)
+        y1 = min(h, max(int(stats[i, cv2.CC_STAT_TOP] + stats[i, cv2.CC_STAT_HEIGHT]) for i in group) + 3)
+        core = np.isin(labels[y0:y1, x0:x1], group).astype(np.uint8)
+        candidate = (cv2.dilate(core, kernel) > 0) & (alpha[y0:y1, x0:x1] > 2)
+        distance = cv2.distanceTransform(1 - core, cv2.DIST_L2, 3)
+        local_best = best_distance[y0:y1, x0:x1]
+        take = candidate & (distance < local_best)
+        local_owner = owner[y0:y1, x0:x1]
+        local_owner[take] = order
+        local_best[take] = distance[take]
+
+    regions = []
+    for order in range(1, len(groups) + 1):
+        ys, xs = np.where(owner == order)
+        if not len(xs):
+            continue
+        x0, y0, x1, y1 = int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+        regions.append(((x0, y0, x1 - x0, y1 - y0),
+                        (owner[y0:y1, x0:x1] == order).astype(np.uint8) * 255,
+                        len(xs)))
+    regions = _reading_order(regions)
+    rects = [r for r, _, _ in regions]
+    masks = [m for _, m, _ in regions]
+    alpha_weight = int(alpha.astype(np.uint64).sum())
+    unassigned_weight = int(alpha[owner == 0].astype(np.uint64).sum())
+    report = {'mode': 'unframed', 'background_kind': 'alpha', 'uniformity': uniformity,
+              'region_count': len(rects), 'expected_count': int(expected_count),
+              'overlap': False, 'areas': [area for _, _, area in regions],
+              'core_alpha_threshold': threshold,
+              'satellite_components_attached': sum(len(group) - 1 for group in groups),
+              'ambiguous_background_pixels': int(np.count_nonzero((alpha > 2) & (owner == 0))),
+              'unassigned_alpha_fraction': unassigned_weight / alpha_weight if alpha_weight else 0.0}
+    report['status'] = analysis_status(report, expected_count)
+    report['reason'] = analysis_reason(report, expected_count)
+    return rects, masks, report
+
+
+def detect_unframed_regions(image, expected_count: int = 0):
+    """Return (rectangles, masks, diagnostics) for a flat-background sheet.
+
+    Input is OpenCV BGR/BGRA. Each returned mask is local to its rectangle.
+    """
+    if image is None or image.ndim != 3 or image.shape[2] not in (3, 4):
+        raise ValueError('Expected a BGR or BGRA image')
+    if image.shape[2] == 4:
+        alpha = image[..., 3]
+        alpha_edge = np.concatenate((alpha[0], alpha[-1], alpha[:, 0], alpha[:, -1]))
+        transparent_border = float(np.mean(alpha_edge <= 32))
+        if transparent_border >= .72:
+            return _detect_alpha_regions(image, expected_count, transparent_border)
+    rgb = image[..., :3][..., ::-1].astype(np.int16)
+    h, w = rgb.shape[:2]
+    edge = np.concatenate((rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1]))
+    bg = np.median(edge, axis=0)
+    # Require a genuinely flat border; do not silently guess on textured scenes.
+    distances = np.max(np.abs(edge - bg), axis=1)
+    uniformity = float(np.mean(distances <= 24))
+    if uniformity < .72:
+        report = {'mode': 'unframed', 'status': 'uncertain_background',
+                  'uniformity': uniformity, 'background_rgb': bg.astype(int).tolist(),
+                  'region_count': 0, 'expected_count': int(expected_count)}
+        report['reason'] = analysis_reason(report, expected_count)
+        return [], [], report
+    delta = np.max(np.abs(rgb - bg), axis=2)
+    # Remove near-background pixels only when connected to the sheet boundary;
+    # similarly-colored artwork enclosed by a white die-cut stays foreground.
+    near_bg = (delta <= 72).astype(np.uint8)
+    if image.shape[2] == 4:
+        near_bg &= (image[..., 3] > 16).astype(np.uint8)
+    # Seal one-pixel breaks in high-confidence foreground/white die-cut edges
+    # before exterior flood classification. This prevents similarly colored
+    # caption pixels (e.g. pink text on magenta) from being eaten through gaps.
+    confident_fg = (delta > 110).astype(np.uint8)
+    if image.shape[2] == 4:
+        confident_fg &= (image[..., 3] > 16).astype(np.uint8)
+    confident_fg = cv2.dilate(confident_fg, np.ones((3, 3), np.uint8), iterations=1)
+    near_bg[confident_fg > 0] = 0
+    n_bg, bg_labels = cv2.connectedComponents(near_bg, 8)
+    edge_labels = np.unique(np.concatenate((bg_labels[0], bg_labels[-1], bg_labels[:, 0], bg_labels[:, -1])))
+    connected_bg = np.isin(bg_labels, edge_labels[edge_labels != 0])
+    # Exact/near-exact backdrop is background even when an outline encloses it;
+    # this clears flat-color pockets between die-cut elements.
+    connected_bg |= delta <= 16
+    raw_foreground = (~connected_bg).astype(np.uint8)
+    # Closing may seal pinholes, but must not join two substantial stickers.
+    closed_foreground = cv2.morphologyEx(raw_foreground, cv2.MORPH_CLOSE,
+                                        cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+    min_area = max(400, int(h * w * .002))
+    def substantial_count(binary):
+        _, _, component_stats, _ = cv2.connectedComponentsWithStats(binary, 8)
+        return sum(int(row[cv2.CC_STAT_AREA]) >= min_area and
+                   int(row[cv2.CC_STAT_WIDTH]) >= 24 and
+                   int(row[cv2.CC_STAT_HEIGHT]) >= 24 for row in component_stats[1:])
+    preserve_separation = substantial_count(raw_foreground) > substantial_count(closed_foreground)
+    if preserve_separation:
+        _, owner = cv2.connectedComponents(raw_foreground, 8)
+        pending = np.argwhere((closed_foreground > 0) & (raw_foreground == 0))
+        if len(pending) > 50000:
+            foreground = raw_foreground
+            cleanup = 'raw_to_avoid_merge'
+        else:
+            for _ in range(5):
+                remaining = []
+                changed = False
+                for py, px in pending:
+                    nearby = np.unique(owner[max(0, py - 1):py + 2, max(0, px - 1):px + 2])
+                    nearby = nearby[nearby != 0]
+                    if len(nearby) == 1:
+                        owner[py, px] = nearby[0]
+                        changed = True
+                    elif not len(nearby):
+                        remaining.append((py, px))
+                if not changed or not remaining:
+                    break
+                pending = remaining
+            foreground = (owner > 0).astype(np.uint8)
+            if substantial_count(foreground) != substantial_count(raw_foreground):
+                foreground = raw_foreground
+                cleanup = 'raw_to_avoid_merge'
+            else:
+                cleanup = 'closed_without_merge'
+    else:
+        foreground = closed_foreground
+        cleanup = 'closed'
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(foreground, 8)
+    regions = []
+    for label in range(1, count):
+        x, y, rw, rh, area = map(int, stats[label])
+        if area < min_area or rw < 24 or rh < 24:
+            continue
+        mask = (labels[y:y+rh, x:x+rw] == label).astype(np.uint8) * 255
+        regions.append(((x, y, rw, rh), mask, area))
+    regions, recovered_seams = _recover_bridged_regions(_reading_order(regions))
+    rects = [r for r, _, _ in regions]
+    masks = [m for _, m, _ in regions]
+    ambiguous_pixels = int(np.count_nonzero((delta > 16) & (delta <= 72) & (~connected_bg)))
+    overlaps = _bounds_overlap_significantly(rects)
+    report={'mode':'unframed','uniformity': uniformity,'background_rgb': bg.astype(int).tolist(),
+            'region_count': len(rects), 'expected_count': int(expected_count),
+            'overlap': overlaps, 'areas': [a for _, _, a in regions],
+            'ambiguous_background_pixels': ambiguous_pixels,
+            'segmentation_cleanup': cleanup,
+            'recovered_bridge_seams': recovered_seams}
+    report['status']=analysis_status(report,expected_count)
+    report['reason']=analysis_reason(report,expected_count)
+    return rects, masks, report

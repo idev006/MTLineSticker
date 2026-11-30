@@ -2,22 +2,26 @@
 
 This directory is the canonical Python implementation for the MTLineSticker project.
 
+Background guidance: `background.py` and `guidance_service.py` implement headless median sampling, scoped color hints, local enclosed-background seeds and protected marks. `guidance_ui.py` adapts those services to the Background picker dialog. Presets v2 store guidance and load v1 presets through migration. See [background guidance contract](../docs/architecture/BACKGROUND_GUIDANCE.md).
+
+Engine-first additions: `paths.py` owns path policy, `config.py` provides validated versioned JSON presets, and `options.py` defines UI-independent application options. Install base `./engine` for CLI/engines or add `[desktop]` for Qt. See [engine-first architecture and cross-OS install guide](../docs/architecture/ENGINE_FIRST.md). Repository development uses the root `.venv`.
+
 ## Current source layout
 - `src/line_sticker_pipeline/` — engine, pipeline, parallel runner, validator, packaging, job state, locking, CLI and PySide6 desktop UI
 - `pyproject.toml` — package/dependency definition
 - `tools/` — Windows run/test/build scripts
 
 ## Architecture
-PySide6/Qt6 desktop shell -> QThread application worker -> in-process ProductionPipeline -> spawn-based ProcessPool workers -> StickerEngine -> LINE technical validator -> transactional export/package.
+Current batch desktop: PySide6 -> QThread snapshot -> `run_project` bounded process workers -> StickerEngine -> technical checks -> immutable prepared/cut references -> reviewed collection export. The separate folder CLI uses ProductionPipeline, SQLite state and package staging; those facilities are not automatically shared by the batch workspace.
 
 The UI contains no image-processing business logic; the engine remains reusable by CLI and future API adapters.
 
 ## Reliability model
 - SHA-256 folder scanning/deduplication
-- explicit job state in SQLite
-- project lock with stale-lock recovery
+- batch project state in JSON; separate folder-pipeline job state in SQLite
+- folder-pipeline lock with stale-lock recovery (not a batch-project multi-user lock)
 - configurable 1–32 workers
-- cooperative cancellation
+- batch cancellation at sheet boundaries; completed active sheets are retained and Resume pending skips completed jobs
 - transactional final output
 - technical validation before packaging
 - Visual QA is mandatory and cannot be replaced by technical PASS
@@ -26,4 +30,8 @@ The UI contains no image-processing business logic; the engine remains reusable 
 The current engine uses border-connected background matting rather than destructive global threshold removal. Enclosed foreground pixels are preserved, transparent RGB is neutralized, and RGBA resizing uses premultiplied alpha to reduce color fringe.
 
 ## Desktop status
+The default workflow now exports transparent stickers. Desktop and CLI expose explicit frame-crop mode and optional corner-number removal. See `../docs/project/STUDIO_USER_GUIDE.md` and `STUDIO_QA_REPORT.md` for current scope and evidence.
+
 PySide6 desktop source is implemented. Native Windows runtime/UAT and clean-machine executable validation remain required before declaring the desktop binary a Production Release.
+
+Current development contract: `../docs/architecture/STUDIO_SAFETY_WORKFLOW.md`. Source installation 0.3.1 has Windows-only evidence; the new workflow code has not yet been repackaged into that ZIP.

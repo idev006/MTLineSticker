@@ -75,3 +75,11 @@ Any of the following = BLOCK:
 - unapproved character/style drift
 
 See `docs/project/CHARACTER_PRODUCT_DEVELOPMENT_FRAMEWORK.md` and `docs/standards/STICKER_COMMUNICATION_STANDARD.md`.
+
+## Engine measurement and OpenRouter verification
+
+For production quality measurements that vary continuously (such as segmented foreground area or residual exterior background), the accepted tolerance is ±5% against an annotated reference. Report false-positive and missed-area percentages separately so a good aggregate cannot hide an erased detail.
+
+This tolerance does not apply to discrete safety/completeness gates: sticker count must match the declared count, output dimensions and source hashes must match exactly, bounds must remain safe, and protected interior artwork must not be silently removed. Any such defect blocks the set for correction even if other metrics are within 5%.
+
+For OpenRouter live checks, use a synthetic fixture unless the user explicitly names a real source for transmission. Record model, mode, response validity, count error where applicable, latency, provider-reported usage/cost if returned, and source hash preservation. Never record the API key. A successful call proves only that one request worked at that time; mock tests remain necessary for deterministic error paths.

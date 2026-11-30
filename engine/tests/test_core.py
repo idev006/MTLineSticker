@@ -99,10 +99,10 @@ def test_engine_reads_unicode_windows_paths(tmp_path):
     assert result['frames_detected']==10
 
 
-def test_engine_default_crops_frames_without_bg_removal_or_resize(tmp_path):
+def test_engine_explicit_crops_frames_without_bg_removal_or_resize(tmp_path):
     src=tmp_path/'sheet.png'
     _make_sheet(src)
-    result=StickerEngine().process_sheet(src,tmp_path/'out')
+    result=StickerEngine(EngineConfig(output_mode='frame_crop')).process_sheet(src,tmp_path/'out')
     first=result['stickers'][0]
     with Image.open(tmp_path/'out'/'01.png') as im:
         assert im.mode == 'RGB'
@@ -129,6 +129,9 @@ def test_engine_places_stickers_on_transparent_canvas_with_safe_margin(tmp_path)
     assert result.passed
     assert result.content_margin is not None
     assert min(result.content_margin) >= 10
+    with Image.open(tmp_path/'out'/'cut'/'01.png') as cut:
+        assert cut.mode == 'RGBA'
+        assert cut.size != (370,320)
 
 
 def test_visual_qa_flags_invalid_submission_count(tmp_path):
@@ -150,7 +153,7 @@ def test_pipeline_blocks_package_when_count_is_not_line_ready(tmp_path):
     src=tmp_path/'input'
     src.mkdir()
     _make_sheet(src/'sheet.png')
-    report=ProductionPipeline(options=PipelineOptions(workers=1)).run_folder(src,tmp_path/'out')
+    report=ProductionPipeline(config=EngineConfig(output_mode='frame_crop'),options=PipelineOptions(workers=1)).run_folder(src,tmp_path/'out')
     assert report['stickers']==10
     assert report['package'] is None
     assert report['output_mode']=='frame_crop'
@@ -168,3 +171,9 @@ def test_pipeline_line_sticker_mode_blocks_invalid_submission_count(tmp_path):
     assert report['package'] is None
     assert 'invalid_sticker_count:10' in report['package_blockers']
     assert (tmp_path/'out'/'visual_qa_report.json').exists()
+    assert report['output_folder']=='stickers-370x320'
+    assert report['cut_output_folder']=='stickers-cut'
+    assert report['cut_outputs']==10
+    assert len(list((tmp_path/'out'/'stickers-cut').glob('*.png')))==10
+    assert len(list((tmp_path/'out'/'stickers-370x320').glob('*.png')))==10
+    assert (tmp_path/'out'/'visual_qa_cut_sheet.png').exists()

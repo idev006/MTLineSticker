@@ -1,0 +1,5 @@
+# Review-to-export workflow
+
+Plan: persisted per-frame review → sequential editing → validated current-output export → regression.
+Review is tied to output SHA256 and effective config key. UNREVIEWED / NEEDS_FIX / APPROVED. A new render or manual revision invalidates review for the changed frame; config changes invalidate effective approval. Export includes enabled sheets only, requires each sheet's latest status to be COMPLETED and all current frames approved, validates paired PNGs and verifies source hash, then copies current references into one immutable numbered folder with manifest. A failed or cancelled rerun can retain older approved references; the status gate prevents exporting those as current results. This is a reviewed PNG collection, not a complete LINE submission package (main/tab assets and set-size rules remain separate).
+Sequential editor supports Previous/Next and Save & next; dirty navigation asks save/discard/cancel. No silent loss. Review actions appear on result cards. Save project persists decisions.

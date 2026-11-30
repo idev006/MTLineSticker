@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mt-line-sticker-studio"
-version = "0.2.0"
+version = "0.3.1"
 description = "Desktop production engine for preparing static LINE sticker assets from bordered contact sheets"
 requires-python = ">=3.11"
 dependencies = [
@@ -18,12 +18,14 @@ desktop = ["PySide6>=6.8"]
 ai = ["onnxruntime>=1.20"]
 ocr = ["pytesseract>=0.3.13", "paddleocr>=3.0"]
 test = ["pytest>=8.0"]
+benchmark = ["psutil>=5.9"]
 build = ["PyInstaller>=6.0"]
 all = ["PySide6>=6.8", "onnxruntime>=1.20", "pytesseract>=0.3.13", "pytest>=8.0", "PyInstaller>=6.0"]
 
 [project.scripts]
 mt-line-sticker = "line_sticker_pipeline.cli:main"
 mt-line-sticker-desktop = "line_sticker_pipeline.ui:main"
+mt-line-sticker-batch = "line_sticker_pipeline.batch_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

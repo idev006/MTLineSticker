@@ -1,5 +1,5 @@
 from __future__ import annotations
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Tuple, Dict, Any
 import json, hashlib
@@ -7,20 +7,54 @@ import json, hashlib
 import cv2
 import numpy as np
 from PIL import Image
+from .background import validate_guidance, resolve_guidance, guided_background
+
+
+from .crop_risk import crop_risk
+
+
+class EngineProcessingError(ValueError):
+    """Processing error with sanitized analysis/AI evidence for UI reporting."""
+    def __init__(self,message,analysis_report=None):
+        super().__init__(message); self.analysis_report=analysis_report or {}
+
+    def __reduce__(self):
+        return (type(self),(str(self),self.analysis_report))
 
 
 @dataclass
 class EngineConfig:
-    output_mode: str = 'frame_crop'
+    analysis_mode: str = 'grid'
+    ai_mode: str = 'off'
+    frame_cut_method: str = 'legacy_color'
+    frame_clearance: int = 1
+    crop_separate_sides: bool = False
+    crop_top: int = 0
+    crop_right: int = 0
+    crop_bottom: int = 0
+    crop_left: int = 0
+    frame_hue_tolerance: int = 12
+    frame_cleanup_band: int = 48
+    remove_printed_frame: bool = True
+    background_mode: str = 'remove'
+    alpha_haze_cleanup: bool = False
+    alpha_haze_threshold: int = 48
+    alpha_haze_guard: int = 2
+    output_mode: str = 'line_sticker'
+    remove_frame_numbers: bool = False
     output_width: int = 370
     output_height: int = 320
     inner_border_crop: int = 8
     bg_tolerance: int = 42
     bg_softness: int = 18
-    fit_margin: int = 20
+    fit_margin: int = 10
     edge_spill_tolerance: int = 150
-    edge_spill_radius: int = 8
-    final_edge_cleanup_radius: int = 4
+    edge_spill_radius: int = 0
+    final_edge_cleanup_radius: int = 0
+    clean_edge_strength: int = 0
+    clean_edge_radius: int = 2
+    background_guidance: list = field(default_factory=list)
+    scoped_cleanup: list = field(default_factory=list)
 
 
 class StickerEngine:
@@ -34,6 +68,27 @@ class StickerEngine:
 
     def __init__(self, config: EngineConfig | None = None):
         self.config = config or EngineConfig()
+        if self.config.analysis_mode not in ('grid', 'unframed'):
+            raise ValueError('Invalid sheet analysis mode')
+        if self.config.ai_mode not in ('off', 'on', 'auto'):
+            raise ValueError('Invalid AI assist mode')
+        if self.config.frame_cut_method not in ('inner_edge','inner_connected','fixed_inset','legacy_color'):
+            raise ValueError('Invalid frame cut method')
+        if type(self.config.frame_clearance) is not int or not 1 <= self.config.frame_clearance <= 3:
+            raise ValueError('Frame clearance must be 1-3 px')
+        from .frame_geometry import validate_crop_options
+        validate_crop_options(self.config)
+        from .alpha_haze import validate_haze_options
+        validate_haze_options(self.config)
+        validate_guidance(self.config.background_guidance)
+        from .scoped_cleanup import validate_rules
+        validate_rules(self.config.scoped_cleanup)
+        from .background_mode import MODES
+        if self.config.background_mode not in MODES: raise ValueError('Invalid background mode')
+        if self.config.output_mode not in ('frame_crop', 'line_sticker'):
+            raise ValueError('invalid output mode')
+        if self.config.inner_border_crop < 0 or self.config.bg_tolerance < 0 or self.config.bg_softness < 0:
+            raise ValueError('border inset and background thresholds must be nonnegative')
 
     def process_folder(self, input_dir: str | Path, output_dir: str | Path,
                        patterns: Tuple[str, ...] = ('.png', '.jpg', '.jpeg')) -> Dict[str, Any]:
@@ -60,44 +115,136 @@ class StickerEngine:
         (output_dir / 'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
         return report
 
-    def process_sheet(self, sheet_path: str | Path, output_dir: str | Path, start_index: int = 1) -> Dict[str, Any]:
+    def process_sheet(self, sheet_path: str | Path, output_dir: str | Path, start_index: int = 1,
+                      frame_configs=None, expected_count: int = 0,
+                      expected_mask_sha256: str = '') -> Dict[str, Any]:
         output_dir = Path(output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
         image = read_color_image(sheet_path)
         if image is None:
             raise ValueError(f'cannot read image: {sheet_path}')
-        rects = self.detect_frames(image)
+        if self.config.analysis_mode == 'unframed':
+            from .unframed_detection import detect_unframed_regions, masks_sha256
+            rects, unframed_masks, analysis_report = detect_unframed_regions(image,expected_count)
+            analysis_report['mask_sha256']=masks_sha256(unframed_masks)
+            inferred_rects = []
+            if expected_mask_sha256 and analysis_report['mask_sha256'] != expected_mask_sha256:
+                raise EngineProcessingError('Unframed masks changed since Inspect; inspect the sheet again',analysis_report)
+        else:
+            rects, inferred_rects = self.detect_frame_diagnostics(image)
+            unframed_masks = None
+            analysis_report = {'status': 'ok', 'mode': 'grid'}
+        inferred_set = set(inferred_rects)
+        ai_review = None
+        from .openrouter_client import should_invoke
+        should_review_ai = should_invoke(self.config.ai_mode,
+            local_status=analysis_report.get('status', 'ok'),
+            uniformity=analysis_report.get('uniformity', 1.0),
+            overlap=analysis_report.get('overlap', False), inferred=bool(inferred_rects),
+            ambiguous_pixels=analysis_report.get('ambiguous_background_pixels', 0))
+        ai_triggers=[]
+        if self.config.ai_mode=='on': ai_triggers=['mode_on']
+        elif self.config.ai_mode=='auto':
+            if analysis_report.get('status','ok')!='ok': ai_triggers.append('local_status_not_ok')
+            if analysis_report.get('uniformity',1.0)<.90: ai_triggers.append('border_uniformity_below_0.90')
+            if analysis_report.get('overlap',False): ai_triggers.append('candidate_overlap')
+            if inferred_rects: ai_triggers.append('inferred_grid_frame')
+            if analysis_report.get('ambiguous_background_pixels',0)>=500: ai_triggers.append('ambiguous_pixels_at_least_500')
+        if should_review_ai:
+            from .openrouter_client import review_sheet
+            try:
+                ai_review = review_sheet(sheet_path, self.config.ai_mode)
+            except Exception as exc:
+                if self.config.ai_mode == 'on':
+                    ai_review = {'status':'failed','mode':self.config.ai_mode,'warning':str(exc),
+                                 'trigger_reasons':ai_triggers}
+                    analysis_report['ai_review']=ai_review
+                    raise EngineProcessingError(f'OpenRouter review failed: {exc}',analysis_report) from exc
+                ai_review = {'status': 'unavailable', 'mode':self.config.ai_mode,
+                             'warning': str(exc),'trigger_reasons':ai_triggers}
+            ai_review.setdefault('mode',self.config.ai_mode)
+            ai_review['trigger_reasons']=ai_triggers
+            # AI feedback is advisory; it never mutates the local mask or cuts.
+            analysis_report['ai_review'] = ai_review
+        else:
+            analysis_report['ai_review']={'status':'not_requested','mode':self.config.ai_mode,
+                'reason':'AI mode is Off' if self.config.ai_mode=='off' else 'Auto triggers were not met',
+                'trigger_reasons':[]}
+        # Unframed segmentation must pass the local confidence gate on every
+        # entry path. An advisory AI response cannot authorize unsafe regions.
+        if self.config.analysis_mode == 'unframed' and analysis_report.get('status') != 'ok':
+            detail = analysis_report.get('reason') or analysis_report.get('message') or 'segmentation requires review'
+            advisory = f'; OpenRouter advisory: {ai_review.get("response", ai_review.get("warning", ""))}' if ai_review else ''
+            raise EngineProcessingError(f'unframed analysis blocked ({detail}): {sheet_path}{advisory}',analysis_report)
         if not rects:
-            raise ValueError(f'no sticker frames detected: {sheet_path}')
+            detail = f'; OpenRouter advisory: {ai_review.get("response", ai_review.get("warning", ""))}' if ai_review else ''
+            raise EngineProcessingError(f'no sticker frames detected: {sheet_path}{detail}',analysis_report)
+        if frame_configs and any(order < 1 or order > len(rects) for order in frame_configs):
+            raise ValueError('Frame override refers to a sticker not present in this sheet')
 
         items = []
+        source_sha256 = sha256_file(Path(sheet_path))
         idx = start_index
-        numbered_sheet = self._sheet_has_frame_numbers(image, rects) if self.config.output_mode == 'line_sticker' else False
         for order, (x, y, w, h) in enumerate(rects, start=1):
-            crop_x,crop_y,crop_w,crop_h = inset_rect(x,y,w,h,self.config.inner_border_crop,image.shape[1],image.shape[0])
+            renderer = StickerEngine(frame_configs[order]) if frame_configs and order in frame_configs else self
+            config = renderer.config
+            crop_x,crop_y,crop_w,crop_h = renderer.crop_rect(image,(x,y,w,h))
             crop = image[crop_y:crop_y+crop_h, crop_x:crop_x+crop_w].copy()
+            if unframed_masks is not None:
+                mask = unframed_masks[order-1]
+                if crop.shape[2] == 3:
+                    crop = cv2.cvtColor(crop, cv2.COLOR_BGR2BGRA)
+                crop[..., 3] = cv2.bitwise_and(crop[..., 3], mask)
+                # Hidden source RGB can contain bright sheet debris. Clear it
+                # wherever the silhouette mask makes a pixel transparent.
+                crop[crop[..., 3] == 0, :3] = 0
             out_name = f'{idx:02d}.png'
             out_path = output_dir / out_name
-            if self.config.output_mode == 'frame_crop':
-                output = cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)
-                Image.fromarray(output, mode='RGB').save(out_path, dpi=(72, 72), optimize=True)
+            if config.output_mode == 'frame_crop':
+                output = cv2.cvtColor(crop, cv2.COLOR_BGRA2RGBA if crop.shape[2]==4 else cv2.COLOR_BGR2RGB)
+                Image.fromarray(output).save(out_path, dpi=(72, 72), optimize=True)
                 output_size = [int(crop_w), int(crop_h)]
-            elif self.config.output_mode == 'line_sticker':
-                rgba = self.extract_sticker_rgba(crop, remove_frame_number=numbered_sheet)
-                output = self.fit_to_canvas(rgba, self.config.output_width, self.config.output_height, self.config.fit_margin, source_bg=estimate_bg_color(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)))
+                cut_record = {}
+            elif config.output_mode == 'line_sticker':
+                artwork, source_bg = renderer._render_frame_artwork(
+                    crop, source_sha256, order, [crop_x,crop_y,crop_w,crop_h], image[y:y+h,x:x+w])
+                cut_dir = output_dir / 'cut'
+                cut_dir.mkdir(exist_ok=True)
+                cut_path = cut_dir / out_name
+                Image.fromarray(artwork, mode='RGBA').save(cut_path, dpi=(72, 72), optimize=True)
+                output = renderer.fit_to_canvas(
+                    artwork, config.output_width, config.output_height, config.fit_margin, source_bg=source_bg)
                 Image.fromarray(output, mode='RGBA').save(out_path, dpi=(72, 72), optimize=True)
-                output_size = [self.config.output_width, self.config.output_height]
+                output_size = [config.output_width, config.output_height]
+                cut_record = {
+                    'cut_output_file': f'cut/{out_name}',
+                    'cut_output_size': [int(artwork.shape[1]), int(artwork.shape[0])],
+                    'cut_file_size_bytes': cut_path.stat().st_size,
+                    'cut_sha256': sha256_file(cut_path),
+                }
             else:
                 raise ValueError(f'unknown output mode: {self.config.output_mode}')
             items.append({
+                'frame_cut_method': config.frame_cut_method,
+                'frame_clearance': config.frame_clearance,
+                'frame_pixels_removed': getattr(renderer,'frame_pixels_removed',0),
+                'scoped_pixels_removed': getattr(renderer,'scoped_pixels_removed',0),
+                'corner_components_removed': getattr(renderer,'corner_components_removed',0),
+                'corner_pixels_removed': getattr(renderer,'corner_pixels_removed',0),
+                'detached_frame_components_removed': getattr(renderer,'detached_frame_components_removed',0),
+                'detached_frame_pixels_removed': getattr(renderer,'detached_frame_pixels_removed',0),
+                'background_decision': getattr(renderer,'background_decision',('preserve','Frame crop')),
+                'haze_report': getattr(renderer,'haze_report',None),
                 'index': idx, 'frame_order': order,
                 'frame_rect': [int(x), int(y), int(w), int(h)],
+                'frame_inferred': (x,y,w,h) in inferred_set,
+                'crop_risk': crop_risk(image,(crop_x,crop_y,crop_w,crop_h)),
                 'crop_rect': [int(crop_x), int(crop_y), int(crop_w), int(crop_h)],
                 'output_file': out_name,
                 'output_size': output_size,
                 'file_size_bytes': out_path.stat().st_size,
                 'sha256': sha256_file(out_path),
-            })
+            } | cut_record)
             idx += 1
 
         sheet_report = {
@@ -105,37 +252,120 @@ class StickerEngine:
             'sheet_size': list(Image.open(sheet_path).size),
             'output_mode': self.config.output_mode,
             'frames_detected': len(rects), 'stickers_exported': len(items), 'stickers': items,
+            'inferred_frame_rects': [list(map(int,rect)) for rect in inferred_rects],
+            'analysis_mode': self.config.analysis_mode,
+            'analysis': analysis_report,
         }
         (output_dir / 'sheet_report.json').write_text(json.dumps(sheet_report, ensure_ascii=False, indent=2), encoding='utf-8')
         return sheet_report
 
-    def detect_frames(self, image: np.ndarray) -> List[Tuple[int, int, int, int]]:
-        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-        mask = cv2.inRange(gray, 0, 85)
-        kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
-        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel, iterations=1)
-        contours, _ = cv2.findContours(mask, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
-        H, W = gray.shape
-        rects: list[tuple[int, int, int, int]] = []
-        for c in contours:
-            x, y, w, h = cv2.boundingRect(c)
-            if w * h < 30000 or w < 200 or h < 150:
-                continue
-            if w > W * .98 and h > H * .98:
-                continue
-            ratio = w / h
-            if .55 <= ratio <= 1.20:
-                rects.append((x, y, w, h))
-        rects = dedupe_rects(rects)
-        if len(rects) > 10:
-            rects = sorted(rects, key=lambda r: r[2] * r[3], reverse=True)[:10]
-        return sorted(rects, key=lambda r: (r[1], r[0]))
+    def crop_rect(self, image, rect):
+        x,y,w,h=rect
+        if self.config.analysis_mode == 'unframed':
+            return x,y,w,h
+        if self.config.frame_cut_method in ('inner_edge','inner_connected'):
+            from .frame_geometry import inner_bounds
+            left,top,right,bottom=inner_bounds(image[y:y+h,x:x+w],self.config.frame_clearance)
+        else:
+            inset=0 if self.config.crop_separate_sides else self.config.inner_border_crop
+            left,top,right,bottom=inset,inset,w-inset,h-inset
+        if self.config.crop_separate_sides:
+            left+=self.config.crop_left; top+=self.config.crop_top
+            right-=self.config.crop_right; bottom-=self.config.crop_bottom
+        if left>=right or top>=bottom:
+            raise ValueError('Crop settings leave no artwork area; reduce the side insets')
+        return x+left,y+top,right-left,bottom-top
 
-    def extract_sticker_rgba(self, frame_bgr: np.ndarray, remove_frame_number: bool = True) -> np.ndarray:
-        c = self.config.inner_border_crop
-        if frame_bgr.shape[0] <= c * 2 or frame_bgr.shape[1] <= c * 2:
-            raise ValueError('frame too small after border crop')
-        frame = frame_bgr[c:-c, c:-c].copy()
+    def detect_frames(self, image: np.ndarray) -> List[Tuple[int, int, int, int]]:
+        return self.detect_frame_diagnostics(image)[0]
+
+    def detect_frame_diagnostics(self, image: np.ndarray):
+        if self.config.analysis_mode == 'unframed':
+            from .unframed_detection import detect_unframed_regions
+            rects, _, report = detect_unframed_regions(image)
+            if report['status'] != 'ok':
+                raise ValueError('Unframed analysis requires review: ' + str(report))
+            return rects, []
+        from .frame_detection import detect_ink_frames_with_diagnostics
+        return detect_ink_frames_with_diagnostics(image)
+
+    def render_frame(self, crop, source_sha256, frame_order, crop_rect, frame_reference=None):
+        artwork, source_bg = self._render_frame_artwork(
+            crop, source_sha256, frame_order, crop_rect, frame_reference)
+        return self.fit_to_canvas(
+            artwork, self.config.output_width, self.config.output_height,
+            self.config.fit_margin, source_bg=source_bg)
+
+    def render_frame_artwork(self, crop, source_sha256, frame_order, crop_rect, frame_reference=None):
+        """Return processed RGBA artwork before placement on a fixed canvas."""
+        artwork, _ = self._render_frame_artwork(
+            crop, source_sha256, frame_order, crop_rect, frame_reference)
+        return artwork
+
+    def _render_frame_artwork(self, crop, source_sha256, frame_order, crop_rect, frame_reference=None):
+        from .background_mode import decide_background,preserved_rgba
+        self.background_decision=decide_background(crop,self.config.background_mode)
+        guidance = resolve_guidance(self.config.background_guidance, source_sha256, frame_order, crop_rect)
+        from .alpha_haze import clean_alpha_haze
+        crop,self.haze_report=clean_alpha_haze(crop,self.config.alpha_haze_threshold,
+            self.config.alpha_haze_guard,guidance[2],
+            enabled=self.config.alpha_haze_cleanup and self.config.background_mode=='auto')
+        if self.config.alpha_haze_cleanup and self.config.background_mode!='auto':
+            self.haze_report['status']='bypassed_'+self.config.background_mode
+        self.scoped_pixels_removed=0
+        if self.config.scoped_cleanup:
+            from .scoped_cleanup import apply_cleanup
+            crop,self.scoped_pixels_removed=apply_cleanup(crop,self.config.scoped_cleanup,
+                source_sha256,frame_order,crop_rect,guidance[2])
+        self.frame_pixels_removed=0
+        self.corner_components_removed=0; self.corner_pixels_removed=0
+        self.detached_frame_components_removed=0; self.detached_frame_pixels_removed=0
+        if self.config.frame_cut_method=='inner_connected':
+            from .frame_geometry import clean_connected_rule
+            crop,self.frame_pixels_removed=clean_connected_rule(
+                crop,frame_reference,self.config.frame_clearance,guidance[2],
+                extra=(self.config.crop_left,self.config.crop_top,self.config.crop_right,self.config.crop_bottom)
+                    if self.config.crop_separate_sides else (0,0,0,0),
+                hue_tolerance=self.config.frame_hue_tolerance,band_limit=self.config.frame_cleanup_band)
+        if self.config.remove_printed_frame and self.config.frame_cut_method=='legacy_color':
+            from .frame_cleanup import clean_printed_frame
+            crop,self.frame_pixels_removed=clean_printed_frame(crop,frame_reference,guidance[2])
+        if self.background_decision[0]!='remove':
+            rgba=preserved_rgba(crop)
+            if self.config.remove_frame_numbers and self.config.background_mode!='keep':
+                from .corner_cleanup import remove_corner_badges
+                rgba,self.corner_components_removed,self.corner_pixels_removed=remove_corner_badges(rgba)
+            if self.config.remove_printed_frame and self.config.frame_cut_method=='legacy_color' and not guidance[2]:
+                from .frame_cleanup import clean_detached_frame_fragments
+                rgba,self.detached_frame_components_removed,self.detached_frame_pixels_removed=clean_detached_frame_fragments(
+                    rgba,frame_reference if frame_reference is not None else crop)
+            origin=(0,0)
+            if crop.shape[2]==4:
+                ys,xs=np.where(crop[...,3]>0)
+                if len(xs): origin=(int(xs.min()),int(ys.min()))
+            self._capture_comparison(rgba,crop.shape,origin)
+            return trim_transparent_rgba(rgba), None
+        rgba = self.extract_sticker_rgba(crop, False, guidance)
+        if self.config.remove_frame_numbers:
+            from .corner_cleanup import remove_corner_badges
+            rgba,self.corner_components_removed,self.corner_pixels_removed=remove_corner_badges(rgba)
+        if self.config.remove_printed_frame and self.config.frame_cut_method=='legacy_color' and not guidance[2]:
+            from .frame_cleanup import clean_detached_frame_fragments
+            rgba,self.detached_frame_components_removed,self.detached_frame_pixels_removed=clean_detached_frame_fragments(
+                rgba,frame_reference if frame_reference is not None else crop)
+        self._capture_comparison(rgba,crop.shape,self.extraction_origin)
+        source_bg=None if guidance[2] else estimate_bg_color(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB))
+        return trim_transparent_rgba(rgba), source_bg
+
+    def _capture_comparison(self,rgba,shape,origin):
+        """Reconstruct crop coordinates for read-only inspection, before canvas resize."""
+        if not getattr(self,'capture_comparison',False): return
+        x,y=origin; h,w=rgba.shape[:2]
+        self.source_aligned_rgba=np.zeros((*shape[:2],4),np.uint8)
+        self.source_aligned_rgba[y:y+h,x:x+w]=rgba
+
+    def extract_sticker_rgba(self, frame_bgr: np.ndarray, remove_frame_number: bool = False, guidance=None) -> np.ndarray:
+        frame = frame_bgr.copy()
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         if remove_frame_number:
             rgb = self._remove_frame_number(rgb)
@@ -143,8 +373,8 @@ class StickerEngine:
         bg = estimate_bg_color(rgb)
         dist = color_distance(rgb, bg)
         high = float(self.config.bg_tolerance + self.config.bg_softness)
-        candidate = (dist <= high).astype(np.uint8)
-        outside = border_connected_mask(candidate)
+        colors, seeds, protected = guidance or ([], [], [])
+        dist, outside, protection = guided_background(rgb, dist, high, colors, seeds, protected)
 
         alpha = np.full(dist.shape, 255, dtype=np.uint8)
         low = max(1.0, float(self.config.bg_tolerance - self.config.bg_softness))
@@ -153,14 +383,22 @@ class StickerEngine:
         alpha = suppress_edge_spill(alpha, dist, self.config.edge_spill_tolerance, self.config.edge_spill_radius, rgb, bg)
 
         rgb_clean = rgb.copy()
+        from .edge_clean import clean_white_edge
+        rgb_clean, alpha = clean_white_edge(rgb_clean, alpha, [bg, *colors], protection,
+                                            self.config.clean_edge_strength, self.config.clean_edge_radius)
+        alpha[protection] = 255
+        rgb_clean[protection] = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)[protection]
+        if frame_bgr.shape[2]==4: alpha=np.minimum(alpha,frame_bgr[...,3])
         rgb_clean[alpha <= 2] = 0
 
         ys, xs = np.where(alpha > 2)
+        self.extraction_origin=(0,0)
         if not len(xs):
             return np.dstack([rgb_clean, alpha])
         pad = 2
         x0, x1 = max(0, xs.min()-pad), min(rgb.shape[1], xs.max()+1+pad)
         y0, y1 = max(0, ys.min()-pad), min(rgb.shape[0], ys.max()+1+pad)
+        self.extraction_origin=(int(x0),int(y0))
         return np.dstack([rgb_clean[y0:y1, x0:x1], alpha[y0:y1, x0:x1]])
 
     def _sheet_has_frame_numbers(self, image: np.ndarray, rects: list[tuple[int, int, int, int]]) -> bool:
@@ -176,7 +414,7 @@ class StickerEngine:
     def _remove_frame_number(self, rgb: np.ndarray) -> np.ndarray:
         bg = estimate_bg_color(rgb)
         h, w, _ = rgb.shape
-        rgb[:min(36,h), :min(55,w)] = bg
+        rgb[:min(42,h), :min(55,w)] = bg
         return rgb
 
     def fit_to_canvas(self, rgba: np.ndarray, out_w: int, out_h: int, margin: int, source_bg: np.ndarray | None = None) -> np.ndarray:
@@ -223,6 +461,19 @@ def resize_rgba_premultiplied(rgba: np.ndarray, size: tuple[int,int]) -> np.ndar
     out_u8 = np.round(out*255.0).astype(np.uint8)
     out_u8[out_u8[...,3] == 0, :3] = 0
     return out_u8
+
+
+def trim_transparent_rgba(rgba: np.ndarray, alpha_threshold: int = 2) -> np.ndarray:
+    """Crop transparent outer space while retaining an antialiasing guard."""
+    if rgba.ndim != 3 or rgba.shape[2] != 4:
+        raise ValueError('expected RGBA artwork')
+    ys, xs = np.where(rgba[..., 3] > alpha_threshold)
+    if not len(xs):
+        return rgba.copy()
+    pad = 2
+    x0, x1 = max(0, int(xs.min())-pad), min(rgba.shape[1], int(xs.max())+1+pad)
+    y0, y1 = max(0, int(ys.min())-pad), min(rgba.shape[0], int(ys.max())+1+pad)
+    return rgba[y0:y1, x0:x1].copy()
 
 
 def dedupe_rects(rects: List[Tuple[int, int, int, int]]) -> List[Tuple[int, int, int, int]]:
@@ -309,7 +560,11 @@ def read_color_image(path: str | Path) -> np.ndarray | None:
     data=np.fromfile(path,dtype=np.uint8)
     if data.size == 0:
         return None
-    return cv2.imdecode(data,cv2.IMREAD_COLOR)
+    image=cv2.imdecode(data,cv2.IMREAD_UNCHANGED)
+    if image is None: return None
+    if image.dtype==np.uint16: image=np.rint(image/257).astype(np.uint8)
+    if image.ndim==2: image=cv2.cvtColor(image,cv2.COLOR_GRAY2BGR)
+    return image
 
 
 def sha256_file(path: Path) -> str:

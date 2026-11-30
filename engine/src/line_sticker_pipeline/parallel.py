@@ -5,11 +5,14 @@ from pathlib import Path
 from typing import Iterable, Callable, Any
 import os, multiprocessing as mp
 from .engine import StickerEngine, EngineConfig
+from .paths import PathManager
 
 
 def _process_one_sheet(args: tuple[str, str, dict, int]) -> dict:
     src,out_dir,config_dict,start_index=args
-    return StickerEngine(EngineConfig(**config_dict)).process_sheet(src,out_dir,start_index=start_index)
+    result = StickerEngine(EngineConfig(**config_dict)).process_sheet(src,out_dir,start_index=start_index)
+    result.update(source_path=src, output_dir=out_dir)
+    return result
 
 
 class ProcessingCancelled(RuntimeError): pass
@@ -26,7 +29,8 @@ class ParallelBatchRunner:
             should_cancel: Callable[[],bool]|None=None) -> list[dict]:
         sheets=sorted(Path(s) for s in sheets); output_dir=Path(output_dir); output_dir.mkdir(parents=True,exist_ok=True)
         cfg=asdict(self.config); tasks=[]
-        for i,sheet in enumerate(sheets): tasks.append((str(sheet),str(output_dir/sheet.stem),cfg,i*10+1))
+        for sheet in sheets:
+            tasks.append((str(sheet),str(PathManager.sheet_work_dir(output_dir,sheet)),cfg,1))
         if not tasks: return []
         results=[]; ctx=mp.get_context('spawn')
         with ProcessPoolExecutor(max_workers=self.effective_workers,mp_context=ctx) as pool:
@@ -41,4 +45,4 @@ class ParallelBatchRunner:
             except BaseException:
                 for pending in futs: pending.cancel()
                 raise
-        return sorted(results,key=lambda r:r['sheet'])
+        return sorted(results,key=lambda r:r['source_path'])

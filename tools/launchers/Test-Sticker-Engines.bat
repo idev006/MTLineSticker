@@ -1,0 +1,4 @@
+@echo off
+setlocal
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\..\engine\tools\studio_launcher.ps1" -Action Test
+exit /b %errorlevel%

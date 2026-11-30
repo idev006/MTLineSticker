@@ -1,0 +1,9 @@
+# Selection-constrained pixel repair
+
+2026-09-23 workflow integration: manual edits now retain explicit previous prepared/cut references in project history. Batch/single reprocessing warns for manual revisions; it still does not replay brush strokes. Compare revision history is read-only. Source-bound scoped deletion is a separate pre-canvas engine tool (STUDIO_SAFETY_WORKFLOW.md), while this editor remains the post-process pixel repair tool.
+
+Plan: implement headless polygon/freehand selections, replace/add/subtract/intersect/invert/clear, inward feather (0–30 source pixels), and a shared Paint/Erase/Restore stroke engine. A stroke uses maximum coverage and a frozen starting image: repeated mouse events do not increase opacity; a new stroke can build up. Brush size is diameter 1–100 px, strength/opacity and hardness 0–100%. Low hardness gives a soft edge. Paint lock-alpha preserves alpha; erase lowers alpha; restore blends toward original alpha, not original RGB.
+
+Selection is a boolean shape plus feather radius and an explicit active flag. Active-but-empty selection blocks all edits; only Clear removes the restriction. Feather fades inward, never paints outside the selected shape. Selection persists across tool changes, eyedropper and strokes. History snapshots include pixel and selection state. Selection overlays are presentation-only. Save writes pixels as a new revision; selection itself does not modify PNGs.
+
+UI: freehand drag/release closes shape; polygon clicks add vertices, double-click or Enter finishes, Escape cancels unfinished path. Show path/selection boundary and optional overlay; allow painting on transparent pixels only when Lock transparency is off. Brushes share size/strength/hardness controls. Existing source-color selection/replace/remove remains available. Verify geometry, feather, alpha compositing, event-frequency independence, undo/redo, source immutability, zoom coordinates and saved output.
