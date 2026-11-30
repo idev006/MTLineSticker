@@ -10,6 +10,7 @@ from .inspection_ui import InspectionView
 from .guidance_ui import pixmap
 from .proof_colors import PROOF_COLORS
 from .numeric_ui import NumericControl
+SMALL_SELECTION=30  # pixels; below this a connected pick likely hit texture
 from .thai_ui import TOOL_TEXT, thai_message, wrapped_label
 from .window_fit import fit_to_screen
 
@@ -20,7 +21,7 @@ class MaskView(InspectionView):
 
     def __init__(self,session):
         super().__init__(pixmap(session.rgba())); self.session=session
-        self.tool='Select area'; self.radius=3; self.tolerance=25; self.last=None
+        self.tool='Select area'; self.radius=3; self.tolerance=25; self.texture=False; self.last=None
         self.seed=None; self.feedback='คลิกพิกเซลที่มองเห็นบนสติกเกอร์ เพื่อเลือกพื้นที่สีที่ต่อเนื่องกัน'
         self.scope='connected'
         self.paint_color=[255,255,255]; self.diameter=12; self.opacity=100; self.hardness=80; self.lock_alpha=True
@@ -85,7 +86,7 @@ class MaskView(InspectionView):
 
     def select_seed(self):
         if self.seed is None: return
-        x,y=self.seed; self.session.select(x,y,self.tolerance,self.scope)
+        x,y=self.seed; self.session.select(x,y,self.tolerance,self.scope,self.texture)
         h,w=self.session.alpha.shape
         if not (0<=x<w and 0<=y<h):
             self.feedback=f'จุดที่คลิก ({x}, {y}) อยู่นอกภาพ ให้คลิกบนสติกเกอร์'
@@ -93,7 +94,16 @@ class MaskView(InspectionView):
             self.feedback=f'จุดที่คลิก ({x}, {y}) โปร่งใส พื้นหลังสำหรับตรวจไม่ใช่สีของภาพที่แก้ได้'
         else:
             rgb=self.session.rgb[y,x]; color='#'+''.join(f'{int(v):02X}' for v in rgb)
-            self.feedback=f'สีต้นทาง {color} ที่ ({x}, {y}) · ความทึบ {int(self.session.alpha[y,x])}/255 ตรวจตัวอย่างก่อนกดใช้ ถ้าเลือกได้น้อยเกินไป ให้เพิ่มค่าความต่างสี หรือเลือก ทุกพิกเซลที่สีตรงกัน'
+            count=int(self.session.selection.sum())
+            self.feedback=f'สีต้นทาง {color} ที่ ({x}, {y}) · ความทึบ {int(self.session.alpha[y,x])}/255 · เลือกได้ {count} พิกเซล ตรวจตัวอย่างก่อนกดใช้'
+            if count<SMALL_SELECTION and self.scope=='connected':
+                self.feedback+=(' · เลือกได้น้อยมาก ถ้าเป็นลายผ้าหรือลายละเอียด ให้ติ๊ก ลายละเอียด' if not self.texture else
+                                ' · ยังเลือกได้น้อย ลองเพิ่มค่าความต่างสี (40-60) หรือใช้บ่วงบาศ')
+
+    def set_texture(self,enabled):
+        self.texture=bool(enabled)
+        if self.tool=='Select area' and self.seed is not None:
+            self.select_seed(); self.touched.emit()
 
     def set_tolerance(self,value):
         self.tolerance=value
@@ -320,6 +330,10 @@ class MaskDialog(QDialog):
             else: spin.valueChanged.connect(lambda value:setattr(self.view,'radius',value))
             row.addWidget(spin)
             self.tool_controls[field]=spin
+        self.texture_mode=QCheckBox('ลายละเอียด')
+        self.texture_mode.setToolTip('เทียบสีหลังเกลี่ยลาย 5 px ช่วยเลือกผ้าลาย กากเพชร หรือลายพิมพ์ที่สีแต่ละจุดต่างกันมาก '
+                                     'ขอบพื้นที่จะหยาบขึ้นเล็กน้อย ใช้ค่าความต่างสีประมาณ 40-60 และตรวจตัวอย่างก่อนกดใช้')
+        self.texture_mode.toggled.connect(self.view.set_texture); row.addWidget(self.texture_mode)
         self.tool_buttons['Select area'].setChecked(True)
         self.paint_panel=QWidget(); paint_layout=QVBoxLayout(self.paint_panel); paint_layout.setContentsMargins(0,0,0,0)
         paint_row=QHBoxLayout(); paint_layout.addLayout(paint_row)

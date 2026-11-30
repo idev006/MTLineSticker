@@ -660,3 +660,16 @@ Earlier failing runs were driver errors, not app defects: the batch worker proce
 - **Old `MainWindow` removed.** `ui.py` (336 lines) held the former single-folder window with `PipelineWorker` and `MetricCard`; nothing reached them since `ui.main()` opens `BatchWindow`. `ui.py` is now only the entry point (`main()`, `--smoke-test`), which Start.bat, `run_desktop_windows.ps1` and the `mt-line-sticker-desktop` script still call. The CLI folder pipeline (`ProductionPipeline`) is unchanged. `SYSTEM_OVERVIEW.md` now describes the current Desktop chain.
 
 Tests: the B4 test now checks Reprocess (the panel button no longer exists); new U9 test; `conftest.py` no longer patches `ui.QSettings`. Full suite **404 passed, 10 skipped**; desktop `--smoke-test` passed; end-to-end driver **26/26**. Real-platform render of the empty start screen: `output/ui-audit-20261130/thai-ui/10-empty-start.png`.
+
+## 2026-11-30 — U4 texture selection; full-size review of all 40 stickers and two edge fixes
+
+**U4.** The image editor's colour pick ("เลือกสีต้นทาง") now has a **ลายละเอียด** option (`MaskSession.select(..., texture=True)`): colours are compared on a 5 px median-smoothed copy, so patterned cloth connects. On a Grandma output the gold dress went from 1 px (raw, tolerance 25/40/60) to 238/565/3257 px; at 80 it starts reaching skin, so the hint recommends 40–60. Off by default (flat-colour picks stay pixel-exact). When a connected pick selects fewer than 30 px, the editor suggests the option. Manual editor section updated (its old English labels were also replaced).
+
+**Full-size review.** A fresh run of the 5 sheet copies (default Unframed, `output/review-40-20261130`, then `output/review-40-fixed2`) was rendered on dark and white and inspected. Two edge defects were found and fixed in `edge_unmix.py`:
+
+1. *Pink line on the outermost row.* Every one of the 40 stickers had an opaque sheet-colour line (e.g. rgb 237,69,155, alpha 255) on its first or last row. Unframed crops end exactly at the silhouette, and the edge band was computed only from transparent pixels *inside* the crop, so those rows were never treated as edge. Outside the crop now counts as transparent. Outer tinted pixels: 1949 → 209 → 72.
+2. *Off-line halo.* Sheet 5 rings its white outlines with a darker/greyer magenta (≈210,66,149) that is not a clean white–magenta blend, so the mixing test rejected it (≈70 dots per sticker). Edge-band pixels within 72 of the sheet colour whose local artwork differs from the sheet by ≥160 are now made transparent; pink artwork at the edge (difference ≤ ~110) is protected. Sheet 5 dots: 541 → 127; other sheets 0–8.
+
+Every changed pixel in the 40 cut images lies within 2.9 px of the outline (none deeper); two cuts lost one outer row. The pink-tab regression test now counts pink pixels at alpha ≥ 200: the blended tab-edge rows are now unmixed to pure pink at alpha 224+, which is the intended result. New tests: outermost-row cleaning, halo removal with pink protection, 3 texture-selection tests.
+
+Full suite **409 passed, 10 skipped**; end-to-end driver **26/26**. Remaining: a few faint dots on sheet 5 (127 px over 8 stickers); outputs already exported are unchanged until reprocessed.

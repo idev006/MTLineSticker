@@ -20,6 +20,11 @@ EDGE_BAND = 3
 MIN_FOREGROUND_SEPARATION = 120.0
 MAX_MIX_RESIDUAL = 30.0
 MIN_BACKGROUND_SHARE = 0.02
+# Edge pixels this close to the sheet colour (max channel difference, the same
+# threshold Unframed segmentation uses) are sheet halo when the artwork right
+# behind them is clearly not sheet-coloured.
+NEAR_BACKGROUND_DELTA = 72.0
+HALO_FOREGROUND_DELTA = 160.0
 
 
 def unmix_edge_rgba(rgba: np.ndarray, background_rgb, band: int = EDGE_BAND) -> tuple[np.ndarray, int]:
@@ -32,7 +37,10 @@ def unmix_edge_rgba(rgba: np.ndarray, background_rgb, band: int = EDGE_BAND) -> 
     rgb = rgba[..., :3].astype(np.float32)
     background = np.asarray(background_rgb, np.float32).reshape(3)
     kernel = np.ones((2 * band + 1, 2 * band + 1), np.uint8)
-    edge = (alpha > 0) & (cv2.dilate((alpha == 0).astype(np.uint8), kernel) > 0)
+    # Outside the crop counts as transparent: Unframed crops end exactly at the
+    # silhouette's top/bottom, and those outermost rows are edge pixels too.
+    edge = (alpha > 0) & (cv2.dilate((alpha == 0).astype(np.uint8), kernel,
+                                     borderType=cv2.BORDER_CONSTANT, borderValue=1) > 0)
     interior = (alpha == 255) & ~edge
     if not interior.any():
         return rgba.copy(), 0
@@ -51,7 +59,15 @@ def unmix_edge_rgba(rgba: np.ndarray, background_rgb, band: int = EDGE_BAND) -> 
     residual = np.linalg.norm(rgb - (foreground + share[..., None] * direction), axis=2)
     selected = (edge & supported & (np.sqrt(length_sq) >= MIN_FOREGROUND_SEPARATION)
                 & (residual <= MAX_MIX_RESIDUAL) & (share > MIN_BACKGROUND_SHARE))
-    if not selected.any():
+    # Off-line halo: some generated sheets ring the outline with a darker or
+    # greyer sheet colour that is not a clean blend, so the mixing test above
+    # rejects it. Pink artwork reaching the edge is protected because the
+    # artwork behind it is itself close to the sheet colour.
+    pixel_delta = np.abs(rgb - background).max(axis=2)
+    artwork_delta = np.abs(foreground - background).max(axis=2)
+    halo = (edge & supported & ~selected & (pixel_delta <= NEAR_BACKGROUND_DELTA)
+            & (artwork_delta >= HALO_FOREGROUND_DELTA))
+    if not selected.any() and not halo.any():
         return rgba.copy(), 0
     coverage = 1.0 - share
     new_alpha = np.minimum(alpha, np.round(coverage * 255.0))
@@ -59,9 +75,9 @@ def unmix_edge_rgba(rgba: np.ndarray, background_rgb, band: int = EDGE_BAND) -> 
     out = rgba.copy()
     out[selected, 3] = new_alpha[selected].astype(np.uint8)
     out[selected, :3] = np.round(clean[selected]).astype(np.uint8)
-    hidden = selected & (out[..., 3] <= 2)
+    hidden = (selected & (out[..., 3] <= 2)) | halo
     out[hidden] = 0
-    return out, int(selected.sum())
+    return out, int(selected.sum() + halo.sum())
 
 
 def apply_unframed_mask(crop: np.ndarray, mask: np.ndarray, background_rgb=None,

@@ -85,13 +85,20 @@ class MaskSession:
             self.rgb=np.rint(self.rgb*(1-weight)+np.asarray(color)*weight).astype(np.uint8)
             self.clear_selection(False)
 
-    def select(self,x,y,tolerance,scope='connected'):
+    def select(self,x,y,tolerance,scope='connected',texture=False):
+        """Select by colour distance to the clicked pixel.
+
+        texture=True compares a 5 px median-smoothed copy instead of raw
+        pixels. Patterned areas (brocade, glitter, halftone) then connect,
+        where raw neighbours differ by more than any useful tolerance.
+        """
         if not 0<=tolerance<=255: raise ValueError('Tolerance must be 0–255')
         if scope not in ('connected','all'): raise ValueError('Invalid selection scope')
         self.checkpoint()
         self.selection[:]=False; self.selection_active=True
         if not (0<=y<self.alpha.shape[0] and 0<=x<self.alpha.shape[1]) or self.alpha[y,x]==0: return
-        rgb=self.rgb.astype(np.float32)
+        source=cv2.medianBlur(np.ascontiguousarray(self.rgb),5) if texture else self.rgb
+        rgb=source.astype(np.float32)
         candidate=((np.linalg.norm(rgb-rgb[y,x],axis=2)<=tolerance)&(self.alpha>0)).astype(np.uint8)
         if scope=='all':
             self.selection=candidate.astype(bool); return

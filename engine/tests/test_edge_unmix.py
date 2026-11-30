@@ -102,13 +102,13 @@ def test_engine_unframed_default_removes_fringe_and_switch_restores_old_output(t
         prepared = np.array(Image.open(tmp_path / 'on' / a['output_file']))
         assert _tint(prepared) < _tint(np.array(Image.open(tmp_path / 'off' / b['output_file']))) * .2
         if pink_edge_art:
-            # Pink artwork touching the edge keeps its opaque body.
+            # Pink artwork touching the edge keeps its body (still near-opaque pink).
             # Only the tab (columns ~100-130, above the white ring); the pink
             # rim around the white ellipse is the fringe and should change.
             def opaque_pink(cut):
                 tab = cut[:40, 90:140]
                 return int(((tab[..., 0] > 230) & (tab[..., 1] > 80) & (tab[..., 1] < 140)
-                            & (tab[..., 3] == 255)).sum())
+                            & (tab[..., 3] >= 200)).sum())  # blended edge rows become pure pink at alpha 224+
             assert opaque_pink(cut_off) > 300 and opaque_pink(cut_on) >= .95 * opaque_pink(cut_off)
 
 
@@ -162,3 +162,32 @@ def test_old_preset_and_project_files_default_to_on(tmp_path):
 def test_invalid_switch_value_is_rejected():
     with pytest.raises(ValueError):
         StickerEngine(EngineConfig(unframed_edge_unmix='yes'))
+
+
+def test_outermost_crop_rows_are_edge_pixels():
+    """Unframed crops end at the silhouette: its first/last rows must be cleaned too."""
+    rgba = np.zeros((30, 40, 4), np.uint8)
+    rgba[:, 8:32] = (255, 255, 255, 255)
+    rgba[0, 8:32, :3] = MAGENTA; rgba[-1, 8:32, :3] = MAGENTA      # sheet-colour rows at the crop border
+    rgba[10:20, 14:26, :3] = (20, 90, 200)
+    out, changed = unmix_edge_rgba(rgba, MAGENTA)
+    assert changed > 0
+    assert out[0, 8:32, 3].max() <= 2 and out[-1, 8:32, 3].max() <= 2
+    assert np.array_equal(out[10:20, 14:26], rgba[10:20, 14:26])
+
+
+def test_off_line_halo_is_removed_but_pink_art_at_edge_is_kept():
+    halo = (210, 66, 149)                      # darker/greyer sheet ring seen on generated sheets
+    rgba = np.zeros((40, 60, 4), np.uint8)
+    rgba[5:35, 5:28] = (255, 255, 255, 255); rgba[5:35, 4, :] = halo + (255,)    # white outline + halo column
+    rgba[5:35, 32:55] = (240, 60, 150, 255); rgba[5:35, 55, :] = halo + (255,)   # pink art + same halo colour
+    out, _ = unmix_edge_rgba(rgba, MAGENTA)
+    col = out[5:35, 4].astype(int)                         # halo beside white artwork:
+    gone = col[:, 3] == 0
+    whitened = (col[:, 3] < 64) & (col[:, 1] > 200)        # or a faint decontaminated (white) edge
+    assert (gone | whitened).all(), col[:3]
+    far = rgba.copy(); far[5:35, 4, :3] = (175, 40, 120)   # off the white-magenta line: halo rule
+    out2, _ = unmix_edge_rgba(far, MAGENTA)
+    assert out2[5:35, 4, 3].max() == 0
+    assert (out[5:35, 55, 3] == 255).all()                 # beside pink artwork: kept
+    assert (out[10:30, 40:50, 3] == 255).all()
