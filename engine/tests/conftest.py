@@ -9,7 +9,7 @@ import importlib
 
 import pytest
 
-_UI_MODULES = ('line_sticker_pipeline.batch_ui', 'line_sticker_pipeline.canvas_ui', 'line_sticker_pipeline.ui')
+_UI_MODULES = ('line_sticker_pipeline.batch_ui', 'line_sticker_pipeline.canvas_ui')
 
 
 @pytest.fixture(autouse=True)

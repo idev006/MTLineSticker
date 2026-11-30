@@ -88,6 +88,8 @@ def result_note_text(job):
 class ProofCanvas(ImageCanvas):
     opened=Signal()
 
+    placeholder=''
+
     def paintEvent(self,event):
         # ImageCanvas knows checker/white/dark; custom colors are presentation only.
         if self.background.startswith('#'):
@@ -95,6 +97,8 @@ class ProofCanvas(ImageCanvas):
             painter=QPainter(self); painter.fillRect(self.rect(),QColor(self.background))
             rect=self.display_rect()
             if rect: painter.drawPixmap(rect,self.picture)
+            elif self.placeholder:
+                painter.setPen(QColor('#606060')); painter.drawText(self.rect(),Qt.AlignCenter|Qt.TextWordWrap,self.placeholder)
         else: super().paintEvent(event)
 
     def mouseDoubleClickEvent(self,event): self.opened.emit()
@@ -395,7 +399,10 @@ class BatchWindow(QMainWindow):
         self.tree.currentItemChanged.connect(self.select_item); self.tree.itemChanged.connect(self.toggle_item)
         ll.addWidget(self.tree); self.splitter.addWidget(left)
         self.tabs=QTabWidget(); self.splitter.addWidget(self.tabs)
-        self.source=ProofCanvas(); self.source.setMinimumSize(200,200); self.tabs.addTab(self.source,'ต้นฉบับ')
+        # The source sheet is opaque: a neutral surround reads better than a proof colour.
+        self.source=ProofCanvas(); self.source.setMinimumSize(200,200); self.source.background='#E8E8E8'
+        self.source.placeholder='เลือกชีตทางซ้ายเพื่อดูภาพต้นฉบับ\nหรือกด เพิ่มไฟล์ / เพิ่มโฟลเดอร์ เพื่อเริ่มงาน'
+        self.tabs.addTab(self.source,'ต้นฉบับ')
         result_page=QWidget(); rl=QVBoxLayout(result_page)
         proof=QHBoxLayout(); self.background=QComboBox(); self.background.addItems([*PROOF_COLORS,'กำหนดเอง…'])
         self.background.currentTextChanged.connect(self.proof_color)
@@ -432,8 +439,6 @@ class BatchWindow(QMainWindow):
         self.preview_one=button('ดูตัวอย่างสติกเกอร์นี้',lambda:self.start_sticker(False))
         self.reprocess_one=button('ประมวลผลสติกเกอร์นี้ใหม่',lambda:self.start_sticker(True),True)
         form_layout.addWidget(self.preview_one); form_layout.addWidget(self.reprocess_one)
-        self.edit_pixels=button('แก้ไขภาพสติกเกอร์นี้',self.edit_sticker_pixels)
-        form_layout.addWidget(self.edit_pixels)
         form_layout.addWidget(button('เทียบประวัติการแก้ไข',self.compare_history))
         form_layout.addWidget(button('คัดลอกค่าไปยังชีตที่เลือก',self.apply_selected))
         form_layout.addWidget(button('เลือกพื้นหลัง / ป้องกันตัวงาน',self.pick_background))
@@ -544,12 +549,12 @@ class BatchWindow(QMainWindow):
         target=bool(self.current_id and self.frame.value()>0)
         self.preview_one.setEnabled(target)
         # Use the condition, not isEnabled(): while a run is active the parent
-        # inspector is disabled, which would leave this button stuck off.
+        # inspector is disabled.
         has_output=target and self.frame.value()<=len(self.project.job(self.current_id).outputs)
         self.reprocess_one.setEnabled(has_output)
-        self.edit_pixels.setEnabled(has_output)
         if not self.current_id:
-            self.item_title.setText('เลือกชีตเพื่อแก้ค่า'); return
+            self.item_title.setText('เลือกชีตเพื่อแก้ค่า')
+            self.source.picture=QPixmap(); self.source.update(); return
         job=self.project.job(self.current_id); frame=self.frame.value() or None
         try: config=self.project.effective(job,frame)
         except ValueError as exc: self.item_info.setText(thai_message(str(exc))); return

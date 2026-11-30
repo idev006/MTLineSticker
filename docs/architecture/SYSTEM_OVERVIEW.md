@@ -57,7 +57,7 @@ flowchart LR
 
 ## สถาปัตยกรรม CURRENT
 
-Desktop `MainWindow` → `PipelineWorker` บน QThread → `ProductionPipeline` → `ParallelBatchRunner` ใช้ process แบบ spawn → `StickerEngine`
+Desktop `ui.main()` → `BatchWindow` (batch_ui) → `BatchWorker` บน QThread → `run_project` → process แบบ spawn ต่อชีต → `StickerEngine` (หน้าต่างโฟลเดอร์เดียว `MainWindow` เดิมถูกลบเมื่อ 2026-11-30)
 
 CLI เรียก `ProductionPipeline` โดยตรงและใช้ callback แสดงความคืบหน้า ทั้งสองช่องทางใช้ engine เดียวกัน; worker process ประมวลผลระดับชีต ไม่ใช่หนึ่ง process ต่อสติกเกอร์
 

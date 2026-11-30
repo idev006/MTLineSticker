@@ -7,7 +7,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 import pytest
 
 pytest.importorskip('PySide6')
-from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox, QPushButton
 
 from line_sticker_pipeline.about_ui import AboutDialog, application_version
 from line_sticker_pipeline.batch_ui import BatchWindow
@@ -40,7 +40,7 @@ def test_window_settings_never_touch_the_real_registry(isolated_qsettings):
     window.dirty = False; window.close()
 
 
-def test_edit_pixels_is_enabled_again_after_a_run(tmp_path):
+def test_reprocess_is_enabled_again_after_a_run(tmp_path):
     app()
     window = BatchWindow()
     path = tmp_path / 'in' / 'a.png'; make_sheet(path); window.project.add_files([path])
@@ -49,7 +49,7 @@ def test_edit_pixels_is_enabled_again_after_a_run(tmp_path):
     window.set_running(True)
     window.refresh_properties()          # what sticker_complete does before the worker finishes
     window.set_running(False)
-    assert window.reprocess_one.isEnabled() and window.edit_pixels.isEnabled()
+    assert window.reprocess_one.isEnabled()
     window.dirty = False; window.close()
 
 
@@ -168,3 +168,21 @@ def test_dialogs_are_sized_to_the_available_screen():
     w, h = fit_to_screen(widget, 10000, 10000)
     assert w <= area.width() and h <= area.height() and widget.height() == h
     assert fit_to_screen(widget, 300, 200) == (300, 200)
+
+
+def test_editor_opens_from_the_card_only_and_source_view_is_neutral(tmp_path):
+    app()
+    window = BatchWindow()
+    texts = [b.text() for b in window.findChildren(QPushButton)]
+    assert 'แก้ไขภาพสติกเกอร์นี้' not in texts and not hasattr(window, 'edit_pixels')
+    assert window.source.background == '#E8E8E8' and 'เลือกชีต' in window.source.placeholder
+    path = tmp_path / 'in' / 'a.png'; make_sheet(path); window.import_paths([str(path)])
+    window.tree.setCurrentItem(window.tree.topLevelItem(0)); app().processEvents()
+    assert not window.source.picture.isNull()
+    window.tree.topLevelItem(0).setSelected(True)
+    from PySide6.QtWidgets import QMessageBox
+    import unittest.mock as mock
+    with mock.patch.object(QMessageBox, 'question', return_value=QMessageBox.Yes):
+        window.remove_selected()
+    assert window.source.picture.isNull()          # no stale image after removal
+    window.dirty = False; window.close()
