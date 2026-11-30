@@ -93,8 +93,10 @@ def test_cancelled_output_choice_keeps_previous_root(tmp_path, monkeypatch):
 def test_unframed_is_suggested_only_when_it_explains_the_sheet(tmp_path):
     source = tmp_path / 'sheet.png'; _magenta_sheet(source)
     image = read_color_image(source)
-    assert unframed_suggestion(image, grid_count=1) == {'count': 2, 'grid_count': 1}
-    assert unframed_suggestion(image, grid_count=2) is None             # same count: no evidence
+    assert unframed_suggestion(image, grid_count=1) == {'count': 2, 'grid_count': 1, 'certain': True}
+    # Same count: still offered, but as a question for the user (Grid on a
+    # frameless sheet "completes" with rectangles that keep the sheet colour).
+    assert unframed_suggestion(image, grid_count=2) == {'count': 2, 'grid_count': 2, 'certain': False}
     assert unframed_suggestion(image, grid_count=1, expected_count=3) is None
 
 

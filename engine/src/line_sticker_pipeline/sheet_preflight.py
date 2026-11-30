@@ -54,8 +54,13 @@ def unframed_suggestion(image, grid_count, expected_count=0):
 
     Sheets without printed frames make Grid find a few accidental boxes and
     block processing without saying why. Unframed analysis is advisory here:
-    it is suggested only when it is locally confident, finds a different
-    count, and matches the expected count when one is set.
+    it is suggested only when it is locally confident and matches the
+    expected count when one is set.
+
+    'certain' is True when the counts differ. When both modes find the same
+    number the sheet may be framed or not (measured: Grid boxes on frameless
+    sheets and real frames on some printed sheets overlap in every simple
+    geometric test), so the dialog asks the user to look instead of guessing.
     """
     from .unframed_detection import detect_unframed_regions
     try:
@@ -63,11 +68,11 @@ def unframed_suggestion(image, grid_count, expected_count=0):
     except (ValueError,cv2.error):
         return None
     count=len(rects)
-    if analysis.get('status')!='ok' or not count or count==grid_count:
+    if analysis.get('status')!='ok' or not count:
         return None
     if expected_count and count!=expected_count:
         return None
-    return {'count':count,'grid_count':grid_count}
+    return {'count':count,'grid_count':grid_count,'certain':count!=grid_count}
 
 
 def geometry_report(image, rects, config_for_frame, expected_count=0, inferred_rects=(), unframed=False):

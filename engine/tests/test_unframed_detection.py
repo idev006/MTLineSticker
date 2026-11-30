@@ -190,3 +190,25 @@ def test_enclosed_sheet_colour_pocket_is_removed_but_near_colour_caption_kept():
     bars = np.zeros_like(caption, bool)
     for x in range(0, 220, 40): bars[:, x:x + 20] = True
     assert caption[bars].mean() > .99
+
+
+def test_drop_shadow_rim_is_background_but_enclosed_shaded_caption_stays():
+    """No.2 sheet 5 style: a soft drop shadow darkens the sheet next to the outline.
+
+    The shadow (k*bg, about 0.7 of the sheet colour) touching the outside is
+    background. The same colour enclosed by the white outline is a caption
+    and must stay (pink captions on a magenta sheet are also k*bg).
+    """
+    bg = (244, 16, 233); shadow = (171, 11, 163)
+    image = Image.new('RGB', (520, 300), bg); draw = ImageDraw.Draw(image)
+    for x in (30, 290):
+        draw.ellipse((x - 2, 34, x + 204, 246), fill=shadow)              # shadow ring outside the outline
+        draw.ellipse((x, 30, x + 200, 240), fill='white')
+        draw.rectangle((x + 60, 100, x + 140, 170), fill=shadow)          # caption block in shadow colour
+    rgb = np.array(image)[..., ::-1].copy()
+    rects, masks, report = detect_unframed_regions(rgb, 2)
+    assert report['status'] == 'ok' and len(rects) == 2 and report['shaded_rim_pixels'] > 0
+    for (x, y, w, h), mask in zip(rects, masks):
+        assert w <= 202 and h <= 212                                       # rim not part of the sticker
+        cx, cy = 100 - (x - (30 if x < 260 else 290)), 135 - y
+        assert mask[cy, cx] == 255                                         # enclosed caption kept

@@ -114,8 +114,12 @@ class PreflightDialog(QDialog):
         messages.extend(thai_message(w) for w in self.report['warnings'])
         suggestion=self.report.get('unframed_suggestion')
         if suggestion:
-            messages.append(f"โหมดมีกรอบพบ {suggestion['grid_count']} กรอบ แต่โหมดไม่มีกรอบพบ {suggestion['count']} ดวง "
-                            'ชีตนี้อาจไม่มีกรอบพิมพ์ ควรเปลี่ยนวิธีแยกชีตเป็นแบบไม่มีกรอบ')
+            if suggestion.get('certain',True):
+                messages.append(f"โหมดมีกรอบพบ {suggestion['grid_count']} กรอบ แต่โหมดไม่มีกรอบพบ {suggestion['count']} ดวง "
+                                'ชีตนี้อาจไม่มีกรอบพิมพ์ ควรเปลี่ยนวิธีแยกชีตเป็นแบบไม่มีกรอบ')
+            else:
+                messages.append(f"โหมดไม่มีกรอบก็แยกได้ {suggestion['count']} ดวงเท่ากัน ดูภาพด้านล่าง: ถ้าแต่ละดวงไม่มีเส้นกรอบพิมพ์ล้อมรอบ "
+                                '(มีแค่ขอบขาวบนพื้นสี) ให้กดเปลี่ยนเป็นแบบไม่มีกรอบ ถ้าใช้โหมดมีกรอบกับชีตแบบนี้ ผลจะเป็นสี่เหลี่ยมที่ยังมีสีพื้นชีตอยู่')
         self.note.setText('\n'.join(messages))
 
     def choose_unframed(self):

@@ -208,6 +208,16 @@ def _detect_alpha_regions(image, expected_count: int, uniformity: float):
 
 
 POCKET_MIN_CORE_PIXELS = 30
+# Shaded sheet colour: a drop shadow darkens the sheet to k*bg (measured
+# k 0.68-0.80, residual 5-22 on a 244,16,233 sheet). Accepted only as a rim
+# within SHADE_RIM_PX of background already found. Not used for enclosed
+# pockets: a pink caption on a magenta sheet is also k*bg (measured on
+# No.1 sheet 2, the caption letters were erased), so colour cannot tell them
+# apart there.
+SHADE_MIN_SCALE = .45
+SHADE_MAX_SCALE = .97
+SHADE_MAX_RESIDUAL = 22
+SHADE_RIM_PX = 6
 POCKET_MIN_CORE_FRACTION = .6
 POCKET_MAX_MEDIAN_DELTA = 16
 
@@ -236,6 +246,14 @@ def _enclosed_background_pockets(bg_labels, edge_labels, delta):
         if np.median(delta[ys, xs]) <= POCKET_MAX_MEDIAN_DELTA:
             pockets.append(int(label))
     return np.isin(bg_labels, pockets) if pockets else np.zeros(delta.shape, bool)
+
+
+def _shaded_background(rgb, bg):
+    """Pixels that are a darker shade of the sheet colour (k*bg)."""
+    bgf = bg.astype(np.float32)
+    k = (rgb.astype(np.float32) @ bgf) / max(float(bgf @ bgf), 1.0)
+    residual = np.max(np.abs(rgb - k[..., None] * bgf), axis=2)
+    return (k >= SHADE_MIN_SCALE) & (k <= SHADE_MAX_SCALE) & (residual <= SHADE_MAX_RESIDUAL), residual
 
 
 def detect_unframed_regions(image, expected_count: int = 0):
@@ -285,7 +303,21 @@ def detect_unframed_regions(image, expected_count: int = 0):
     # this clears flat-color pockets between die-cut elements.
     connected_bg |= delta <= 16
     pocket = _enclosed_background_pockets(bg_labels, edge_labels, delta)
-    connected_bg |= pocket
+    # Drop-shadow handling (see SHADE_*): a shaded rim touching the exterior.
+    shade, _ = _shaded_background(rgb, bg)
+    if image.shape[2] == 4:
+        shade &= image[..., 3] > 16
+    # Exclude only the confident foreground itself, not its 1 px seal: the
+    # shadow sits right against the white outline and cannot cross it.
+    shade &= delta <= 110
+    exterior0 = np.isin(bg_labels, edge_labels[edge_labels != 0])
+    rim_zone = cv2.dilate(exterior0.astype(np.uint8),
+                          cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * SHADE_RIM_PX + 1,) * 2)) > 0
+    rim_candidate = exterior0 | (shade & rim_zone)
+    rim_count, rim_labels = cv2.connectedComponents(rim_candidate.astype(np.uint8), 8)
+    rim_keep = np.unique(rim_labels[exterior0])
+    shaded_rim = np.isin(rim_labels, rim_keep[rim_keep != 0]) & ~exterior0
+    connected_bg |= pocket | shaded_rim
     raw_foreground = (~connected_bg).astype(np.uint8)
     # Closing may seal pinholes, but must not join two substantial stickers.
     closed_foreground = cv2.morphologyEx(raw_foreground, cv2.MORPH_CLOSE,
@@ -331,7 +363,7 @@ def detect_unframed_regions(image, expected_count: int = 0):
     # enclosed flat pockets, and exact sheet-colour pixels joined to either
     # (e.g. 1 px strands beside a white outline that the seal step protected).
     # Isolated exact-colour pinholes inside artwork keep the closing refill.
-    exterior = np.isin(bg_labels, edge_labels[edge_labels != 0])
+    exterior = exterior0 | shaded_rim
     known_bg = exterior | pocket
     reach_count, reach = cv2.connectedComponents(((delta <= 16) | known_bg).astype(np.uint8), 8)
     reach_labels = np.unique(reach[known_bg])
@@ -358,6 +390,7 @@ def detect_unframed_regions(image, expected_count: int = 0):
             'ambiguous_background_pixels': ambiguous_pixels,
             'segmentation_cleanup': cleanup,
             'enclosed_background_pixels': int(np.count_nonzero(pocket)),
+            'shaded_rim_pixels': int(np.count_nonzero(shaded_rim)),
             'enclosed_background_refill_prevented': pocket_pixels_restored,
             'background_refill_prevented': background_refill_prevented,
             'recovered_bridge_seams': recovered_seams}

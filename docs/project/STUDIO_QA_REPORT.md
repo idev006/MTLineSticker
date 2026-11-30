@@ -673,3 +673,14 @@ Tests: the B4 test now checks Reprocess (the panel button no longer exists); new
 Every changed pixel in the 40 cut images lies within 2.9 px of the outline (none deeper); two cuts lost one outer row. The pink-tab regression test now counts pink pixels at alpha ≥ 200: the blended tab-edge rows are now unmixed to pure pink at alpha 224+, which is the intended result. New tests: outermost-row cleaning, halo removal with pink protection, 3 texture-selection tests.
 
 Full suite **409 passed, 10 skipped**; end-to-end driver **26/26**. Remaining: a few faint dots on sheet 5 (127 px over 8 stickers); outputs already exported are unchanged until reprocessed.
+
+## 2026-11-30 — Real-set test: "คุณย่าของเรา No.2"
+
+Five sheets (1619–1910 px wide) on a purple-magenta sheet (≈240,31,201 to 249,9,235; slightly noisy, sheet 4 border uniformity 0.885). Copies in `output/grandma2-20261130/`.
+
+- **Detection:** Unframed finds 8 regions on every sheet (status ok). Grid finds 7, 5, 8, 8, 8.
+- **Grid trap:** on sheets 3–5 Grid also finds 8, so the U1 suggestion stayed silent; processing sheet 3 in Grid mode "completed" with 8 rectangles that keep the purple sheet colour and pass technical checks. Geometric tests could not separate this from real framed sheets (crop-border sheet share 0.59–0.66 vs 0.41–0.71 on green-framed เข้น้อย; frame-line continuity ≤0.20 vs ≥0.24), and Unframed analysis also succeeds on framed sheets. Inspect therefore now offers the switch whenever Unframed is confident and matches the expected count; with equal counts it is phrased as a question asking the user to look for printed frame lines (`unframed_suggestion(...)['certain']`).
+- **Unframed results:** sheets 1–4 clean on dark and white. Sheet 5 (sticker style with a soft drop shadow under the white outline) showed a purple rim and enclosed purple pockets: the shadow darkens the sheet to k≈0.68–0.80 × bg (e.g. 173,6,151), 74–83 from the sheet colour, beyond the 72 near-background limit.
+- **Fix (rim only):** shaded sheet colour (k 0.45–0.97, residual ≤22) is background when within 6 px of, and connected to, background already found outside (`shaded_rim_pixels` in the report). A shaded-pocket rule was tried and **rejected**: on No.1 sheet 2 it erased part of a pink caption ("อยู่"), because a pink caption on a magenta sheet is also k×bg. With the rim rule only, No.1 has 0 visibly changed pixels; No.2 sheet 5 edge residue 973 → 550 px and the rim is visibly gone; captions on No.2 sheets 1/4 unchanged. Enclosed shaded pockets on sheet 5 (stickers 1 and 4 mainly) remain and need manual cleanup; the manual says so.
+
+Tests: drop-shadow regression test (fails on the previous detector); suggestion test updated for the equal-count case. Full suite **410 passed, 10 skipped**; end-to-end **26/26**.
