@@ -13,9 +13,11 @@ def measured_frame_colors(reference):
     border=np.zeros((h,w),bool)
     border[:band]=True; border[-band:]=True; border[:,:band]=True; border[:,-band:]=True
     colors=[]
+    hue=hsv[...,0].astype(np.int16)
+    chromatic=(hsv[...,1]>=35)&visible
     for center in range(0,180,15):
-        delta=np.abs(hsv[...,0].astype(np.int16)-center); delta=np.minimum(delta,180-delta)
-        match=(delta<=12)&(hsv[...,1]>=35)&visible
+        delta=np.abs(hue-center); delta=np.minimum(delta,180-delta)
+        match=(delta<=12)&chromatic
         scores=[match[:band,trim:w-trim].any(axis=0).mean(),match[-band:,trim:w-trim].any(axis=0).mean(),
                 match[trim:h-trim,:band].any(axis=1).mean(),match[trim:h-trim,-band:].any(axis=1).mean()]
         interior=match[band:-band,band:-band]
@@ -24,15 +26,43 @@ def measured_frame_colors(reference):
     return colors
 
 
-def clean_printed_frame(crop, reference, protected=()):
+def _select_outside_rule(selected, rule, width):
+    """Select each side's decoration outside the innermost measured rule pixel.
+
+    Vectorized form of the per-row/per-column scan: for a row with rule pixels
+    in its left band, pixels left of the last one (+2 guard) are selected; for
+    the right band, pixels right of the first one (-2 guard). Columns likewise.
+    """
+    h,w=rule.shape
+    columns=np.arange(w)[None,:]; rows=np.arange(h)[:,None]
+    left=rule[:,:width]; has_left=left.any(axis=1)
+    left_last=width-1-np.argmax(left[:,::-1],axis=1)
+    left_end=np.minimum(width,left_last+3)
+    selected|=has_left[:,None]&(columns<left_end[:,None])
+    right=rule[:,-width:]; has_right=right.any(axis=1)
+    right_start=np.maximum(w-width,w-width+np.argmax(right,axis=1)-2)
+    selected|=has_right[:,None]&(columns>=right_start[:,None])
+    top=rule[:width,:]; has_top=top.any(axis=0)
+    top_last=width-1-np.argmax(top[::-1,:],axis=0)
+    top_end=np.minimum(width,top_last+3)
+    selected|=has_top[None,:]&(rows<top_end[None,:])
+    bottom=rule[-width:,:]; has_bottom=bottom.any(axis=0)
+    bottom_start=np.maximum(h-width,h-width+np.argmax(bottom,axis=0)-2)
+    selected|=has_bottom[None,:]&(rows>=bottom_start[None,:])
+
+
+def clean_printed_frame(crop, reference, protected=(), frame_colors=None):
+    """Remove vivid measured frame rules around the crop perimeter.
+
+    ``frame_colors`` may carry ``measured_frame_colors(reference)`` computed by
+    the caller so one frame is measured once for both cleanup passes.
+    """
     out=cv2.cvtColor(crop,cv2.COLOR_BGR2BGRA) if crop.shape[2]==3 else crop.copy()
     ref=reference if reference is not None else crop
-    h,w=ref.shape[:2]; band=max(3,min(20,round(min(h,w)*.04)))
-    border=np.zeros((h,w),bool)
-    border[:band]=True; border[-band:]=True; border[:,:band]=True; border[:,-band:]=True
     # Broad deletion still requires vivid evidence. Pale evidence is used only
     # by detached-fragment cleanup below, where it cannot touch main artwork.
-    colors=[color for color in measured_frame_colors(ref)
+    measured=measured_frame_colors(ref) if frame_colors is None else frame_colors
+    colors=[color for color in measured
             if cv2.cvtColor(np.uint8([[color]]),cv2.COLOR_BGR2HSV)[0,0,1]>=140]
     h,w=crop.shape[:2]; width=max(2,min(32,round(min(h,w)*.08)))
     perimeter=np.ones((h,w),bool); perimeter[width:-width,width:-width]=False
@@ -49,14 +79,7 @@ def clean_printed_frame(crop, reference, protected=()):
         selected|=rule
         # The area outside a measured rule is sheet decoration too, including
         # neutral antialiasing. Follow each side locally rather than eroding art.
-        for y in range(h):
-            left=np.flatnonzero(rule[y,:width]); right=np.flatnonzero(rule[y,-width:])
-            if left.size: selected[y,:min(width,int(left[-1])+3)]=True
-            if right.size: selected[y,max(w-width,w-width+int(right[0])-2):]=True
-        for x in range(w):
-            top=np.flatnonzero(rule[:width,x]); bottom=np.flatnonzero(rule[-width:,x])
-            if top.size: selected[:min(width,int(top[-1])+3),x]=True
-            if bottom.size: selected[max(h-width,h-width+int(bottom[0])-2):,x]=True
+        _select_outside_rule(selected,rule,width)
     protect=np.zeros((h,w),np.uint8)
     for x,y,radius in protected: cv2.circle(protect,(x,y),radius,1,-1)
     selected&=protect==0
@@ -64,17 +87,20 @@ def clean_printed_frame(crop, reference, protected=()):
     count,labels,stats,_=cv2.connectedComponentsWithStats(remaining,8)
     for index in range(1,count):
         if stats[index,cv2.CC_STAT_AREA]>128: continue
-        component=labels==index
-        if np.all(perimeter[component]) and np.any(fragment_color&component) and not np.any(protect[component]):
-            selected|=component
+        x,y,cw,ch=[int(v) for v in stats[index,:4]]
+        window=(slice(y,y+ch),slice(x,x+cw))
+        component=labels[window]==index
+        if (np.all(perimeter[window][component]) and np.any(fragment_color[window]&component)
+                and not np.any(protect[window][component])):
+            selected[window]|=component
     changed=selected&(out[...,3]>0)
     out[selected,3]=0
     return out,int(changed.sum())
 
 
-def clean_detached_frame_fragments(rgba, reference):
+def clean_detached_frame_fragments(rgba, reference, frame_colors=None):
     """Remove frame-supported perimeter fragments without eroding main artwork."""
-    colors=measured_frame_colors(reference)
+    colors=measured_frame_colors(reference) if frame_colors is None else frame_colors
     if not colors: return rgba.copy(),0,0
     # Use a stable alpha threshold to identify the main artwork, but retain an
     # exact visibility mask for faint un-premultiplied frame remnants. Those
@@ -95,9 +121,10 @@ def clean_detached_frame_fragments(rgba, reference):
         x,y,cw,ch,area=[int(v) for v in stats[index]]
         if area>128 or max(cw,ch)>24: continue
         if not (x==0 or y==0 or x+cw==w or y+ch==h): continue
-        component=labels==index
-        if int(np.median(hsv_rgb[...,1][component]))<25: continue
-        median_rgb=np.median(rgb[component],axis=0)
+        window=(slice(y,y+ch),slice(x,x+cw))
+        component=labels[window]==index
+        if int(np.median(hsv_rgb[window][...,1][component]))<25: continue
+        median_rgb=np.median(rgb[window][component],axis=0)
         median_bgr=median_rgb[::-1].astype(np.float32)
         hue=int(cv2.cvtColor(np.uint8([[median_rgb]]),cv2.COLOR_RGB2HSV)[0,0,0])
         matched=False
@@ -127,12 +154,13 @@ def clean_detached_frame_fragments(rgba, reference):
     for index in range(1,n2):
         x,y,cw,ch,area=[int(v) for v in stats2[index]]
         if area>max(700,round(h*w*.02)): continue
-        component=labels2==index
-        if not np.all(perimeter[component]): continue
+        window=(slice(y,y+ch),slice(x,x+cw))
+        component=labels2[window]==index
+        if not np.all(perimeter[window][component]): continue
         if not (x==0 or y==0 or x+cw==w or y+ch==h): continue
         # Accept compact specks or a very sparse rule spanning the perimeter.
         if max(cw,ch)>90 and area/(cw*ch)>.035: continue
-        if np.all(selected_mask[component]): continue
+        if np.all(selected_mask[window][component]): continue
         color_components.append(index)
     if color_components:
         exact=np.isin(labels2,color_components)
@@ -174,14 +202,18 @@ def clean_detached_frame_fragments(rgba, reference):
     remaining_visible=any_visible&~selected_mask
     n4,labels4,stats4,_=cv2.connectedComponentsWithStats(remaining_visible.astype(np.uint8),8)
     main=1+int(np.argmax(stats4[1:,cv2.CC_STAT_AREA])) if n4>1 else 0
-    faint_islands=[]
+    faint_islands=[]; island_windows={}
     for index in range(1,n4):
         if index==main or int(stats4[index,cv2.CC_STAT_AREA])>4096: continue
-        component=labels4==index
-        if int(rgba[...,3][component].max())<=16: faint_islands.append(index)
+        x,y,cw,ch=[int(v) for v in stats4[index,:4]]
+        window=(slice(y,y+ch),slice(x,x+cw))
+        component=labels4[window]==index
+        if int(rgba[...,3][window][component].max())<=16:
+            faint_islands.append(index); island_windows[index]=(window,component)
     if faint_islands:
         island_mask=np.isin(labels4,faint_islands)
-        new_islands=[index for index in faint_islands if not np.all(selected_mask[labels4==index])]
+        new_islands=[index for index in faint_islands
+                     if not np.all(selected_mask[island_windows[index][0]][island_windows[index][1]])]
         selected_mask|=island_mask
         selected_components+=len(new_islands)
 

@@ -435,7 +435,7 @@ class BatchWindow(QMainWindow):
         default_panel=QWidget(); dl=QVBoxLayout(default_panel)
         dl.addWidget(QLabel('Project defaults · inherited unless overridden'))
         self.default_form=SettingsForm(); self.default_form.display(self.project.defaults); self.default_form.changed.connect(self.default_change); dl.addWidget(self.default_form)
-        self.workers=QSpinBox(); self.workers.setRange(1,32); self.workers.setValue(2); self.workers.valueChanged.connect(self.workers_change)
+        self.workers=QSpinBox(); self.workers.setRange(1,32); self.workers.setValue(self.project.workers); self.workers.valueChanged.connect(self.workers_change)
         dl.addWidget(QLabel('Parallel sheets')); dl.addWidget(self.workers); dl.addStretch()
         defaults_scroll=QScrollArea(); defaults_scroll.setWidgetResizable(True); defaults_scroll.setWidget(default_panel)
         self.inspector.addTab(defaults_scroll,'Defaults')

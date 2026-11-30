@@ -17,6 +17,7 @@ except ImportError as e:
     raise RuntimeError('PySide6 is required. Install with: pip install "line-sticker-pipeline[desktop]"') from e
 
 from .pipeline import ProductionPipeline, PipelineOptions
+from .options import default_workers
 from .engine import EngineConfig
 from .config import StudioConfig
 from .paths import PathManager
@@ -74,7 +75,7 @@ class MainWindow(QMainWindow):
         in_label=QLabel('Input folder'); in_label.setObjectName('FieldLabel'); out_label=QLabel('Output folder'); out_label.setObjectName('FieldLabel')
         sg.addWidget(in_label,0,0); sg.addWidget(self.inp,0,1); binp=QPushButton('เลือก...'); binp.setFixedWidth(86); binp.clicked.connect(lambda:self._browse(self.inp)); sg.addWidget(binp,0,2)
         sg.addWidget(out_label,1,0); sg.addWidget(self.out,1,1); bout=QPushButton('เลือก...'); bout.setFixedWidth(86); bout.clicked.connect(lambda:self._browse(self.out)); sg.addWidget(bout,1,2)
-        opt=QHBoxLayout(); self.workers=QSpinBox(); self.workers.setRange(1,32); self.workers.setValue(max(1,min(4,(os.cpu_count() or 2)-1)))
+        opt=QHBoxLayout(); self.workers=QSpinBox(); self.workers.setRange(1,32); self.workers.setValue(default_workers())
         self.recursive=QCheckBox('ค้นหาในโฟลเดอร์ย่อย'); self.package=QCheckBox('สร้าง LINE package อัตโนมัติในโหมด LINE'); self.package.setChecked(False)
         workers_label=QLabel('Workers'); workers_label.setObjectName('FieldLabel'); self.workers.setFixedWidth(88)
         opt.setSpacing(12); opt.addWidget(workers_label); opt.addWidget(self.workers); opt.addSpacing(8); opt.addWidget(self.recursive); opt.addWidget(self.package); opt.addStretch(); sg.addLayout(opt,2,1,1,2)

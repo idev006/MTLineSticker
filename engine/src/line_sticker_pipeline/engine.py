@@ -11,6 +11,7 @@ from .background import validate_guidance, resolve_guidance, guided_background
 
 
 from .crop_risk import crop_risk
+from .png_io import save_png
 
 
 class EngineProcessingError(ValueError):
@@ -202,7 +203,7 @@ class StickerEngine:
             out_path = output_dir / out_name
             if config.output_mode == 'frame_crop':
                 output = cv2.cvtColor(crop, cv2.COLOR_BGRA2RGBA if crop.shape[2]==4 else cv2.COLOR_BGR2RGB)
-                Image.fromarray(output).save(out_path, dpi=(72, 72), optimize=True)
+                out_bytes, out_sha256 = save_png(output, out_path)
                 output_size = [int(crop_w), int(crop_h)]
                 cut_record = {}
             elif config.output_mode == 'line_sticker':
@@ -211,16 +212,16 @@ class StickerEngine:
                 cut_dir = output_dir / 'cut'
                 cut_dir.mkdir(exist_ok=True)
                 cut_path = cut_dir / out_name
-                Image.fromarray(artwork, mode='RGBA').save(cut_path, dpi=(72, 72), optimize=True)
+                cut_bytes, cut_sha256 = save_png(artwork, cut_path, 'RGBA')
                 output = renderer.fit_to_canvas(
                     artwork, config.output_width, config.output_height, config.fit_margin, source_bg=source_bg)
-                Image.fromarray(output, mode='RGBA').save(out_path, dpi=(72, 72), optimize=True)
+                out_bytes, out_sha256 = save_png(output, out_path, 'RGBA')
                 output_size = [config.output_width, config.output_height]
                 cut_record = {
                     'cut_output_file': f'cut/{out_name}',
                     'cut_output_size': [int(artwork.shape[1]), int(artwork.shape[0])],
-                    'cut_file_size_bytes': cut_path.stat().st_size,
-                    'cut_sha256': sha256_file(cut_path),
+                    'cut_file_size_bytes': cut_bytes,
+                    'cut_sha256': cut_sha256,
                 }
             else:
                 raise ValueError(f'unknown output mode: {self.config.output_mode}')
@@ -242,8 +243,8 @@ class StickerEngine:
                 'crop_rect': [int(crop_x), int(crop_y), int(crop_w), int(crop_h)],
                 'output_file': out_name,
                 'output_size': output_size,
-                'file_size_bytes': out_path.stat().st_size,
-                'sha256': sha256_file(out_path),
+                'file_size_bytes': out_bytes,
+                'sha256': out_sha256,
             } | cut_record)
             idx += 1
 
@@ -327,9 +328,16 @@ class StickerEngine:
                 extra=(self.config.crop_left,self.config.crop_top,self.config.crop_right,self.config.crop_bottom)
                     if self.config.crop_separate_sides else (0,0,0,0),
                 hue_tolerance=self.config.frame_hue_tolerance,band_limit=self.config.frame_cleanup_band)
+        # Both legacy cleanup passes measure the same untouched frame reference;
+        # measure it once. Without a reference each pass keeps its own source.
+        frame_colors=None
+        if (self.config.remove_printed_frame and self.config.frame_cut_method=='legacy_color'
+                and frame_reference is not None):
+            from .frame_cleanup import measured_frame_colors
+            frame_colors=measured_frame_colors(frame_reference)
         if self.config.remove_printed_frame and self.config.frame_cut_method=='legacy_color':
             from .frame_cleanup import clean_printed_frame
-            crop,self.frame_pixels_removed=clean_printed_frame(crop,frame_reference,guidance[2])
+            crop,self.frame_pixels_removed=clean_printed_frame(crop,frame_reference,guidance[2],frame_colors)
         if self.background_decision[0]!='remove':
             rgba=preserved_rgba(crop)
             if self.config.remove_frame_numbers and self.config.background_mode!='keep':
@@ -338,7 +346,7 @@ class StickerEngine:
             if self.config.remove_printed_frame and self.config.frame_cut_method=='legacy_color' and not guidance[2]:
                 from .frame_cleanup import clean_detached_frame_fragments
                 rgba,self.detached_frame_components_removed,self.detached_frame_pixels_removed=clean_detached_frame_fragments(
-                    rgba,frame_reference if frame_reference is not None else crop)
+                    rgba,frame_reference if frame_reference is not None else crop,frame_colors)
             origin=(0,0)
             if crop.shape[2]==4:
                 ys,xs=np.where(crop[...,3]>0)
@@ -352,7 +360,7 @@ class StickerEngine:
         if self.config.remove_printed_frame and self.config.frame_cut_method=='legacy_color' and not guidance[2]:
             from .frame_cleanup import clean_detached_frame_fragments
             rgba,self.detached_frame_components_removed,self.detached_frame_pixels_removed=clean_detached_frame_fragments(
-                rgba,frame_reference if frame_reference is not None else crop)
+                rgba,frame_reference if frame_reference is not None else crop,frame_colors)
         self._capture_comparison(rgba,crop.shape,self.extraction_origin)
         source_bg=None if guidance[2] else estimate_bg_color(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB))
         return trim_transparent_rgba(rgba), source_bg

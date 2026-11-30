@@ -5,6 +5,7 @@ from PIL import Image
 import numpy as np
 
 from .engine import sha256_file, trim_transparent_rgba
+from .png_io import save_png
 
 
 def cut_from_canvas(canvas_path, destination=None):
@@ -15,7 +16,7 @@ def cut_from_canvas(canvas_path, destination=None):
     cut=trim_transparent_rgba(rgba)
     destination=Path(destination) if destination else canvas_path.parent/'cut'/canvas_path.name
     destination.parent.mkdir(parents=True,exist_ok=True)
-    Image.fromarray(cut,mode='RGBA').save(destination,dpi=(72,72),optimize=True)
+    save_png(cut,destination,'RGBA')
     record={
         'schema_version':1,
         'relationship':'cut-derived-from-edited-canvas',

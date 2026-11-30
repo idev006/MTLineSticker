@@ -92,7 +92,8 @@ def export_canvases(sources,destination,config):
             rgba,layout=preview_canvas_with_layout(path,config)
             if sha256_file(path)!=before: raise ValueError('Source changed during canvas export')
             output=root/f'{index:02d}.png'
-            Image.fromarray(rgba).save(output,dpi=(72,72),optimize=True)
+            from .png_io import save_png
+            save_png(rgba,output)
             validation=StaticStickerValidator().validate(output)
             records.append({'source':str(path),'source_sha256':before,'output':output.name,
                             'layout':layout,

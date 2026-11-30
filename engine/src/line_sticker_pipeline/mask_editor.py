@@ -158,7 +158,8 @@ class MaskSession:
         directory=self.path.parent/'edits'/uuid.uuid4().hex
         directory.mkdir(parents=True)
         path=directory/self.path.name
-        Image.fromarray(self.rgba()).save(path,dpi=(72,72),optimize=True)
+        from .png_io import save_png
+        save_png(self.rgba(),path)
         validation=StaticStickerValidator().validate(path)
         if not validation.passed:
             raise ValueError('Cannot save: '+', '.join(validation.issues))

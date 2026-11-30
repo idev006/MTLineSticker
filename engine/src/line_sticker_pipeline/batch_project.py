@@ -12,7 +12,7 @@ import hashlib
 
 from .config import validate_settings
 from .engine import EngineConfig, StickerEngine, sha256_file
-from .options import PipelineOptions
+from .options import PipelineOptions, default_workers
 from .paths import PathManager
 from .scanner import scan_folder
 from .validator import StaticStickerValidator
@@ -52,7 +52,7 @@ class SheetJob:
 @dataclass
 class BatchProject:
     defaults: EngineConfig = field(default_factory=lambda:EngineConfig(background_mode='auto',frame_cut_method='inner_edge'))
-    workers: int = 2
+    workers: int = field(default_factory=default_workers)
     jobs: list[SheetJob] = field(default_factory=list)
 
     def job(self, job_id):

@@ -536,3 +536,29 @@ Focused verification: `.venv\\Scripts\\python.exe -m pytest engine/tests/test_un
 ## 2026-11-30 — Batch toolbar and reviewed-export regression
 
 Repository-root `.venv` full suite: `.venv\Scripts\python.exe -m pytest engine/tests -q` — **321 passed, 10 skipped in 99.43 s**. New focused Qt tests exercise Run all with disabled rows, Run selected with multiple selections, folder import preview, remove confirmation, Canvas previous-result opt-in and current/previous scope separation. Export regression rejects retained approved PNGs when the latest sheet state is FAILED, STALE, CANCELLED or INTERRUPTED. The skipped cases remain opt-in or environment-dependent; this run does not claim manual visual approval of sticker artwork or a rebuilt release ZIP.
+
+## 2026-11-30 — Cutting speed: PNG writer, frame cleanup, parallel-sheet default
+
+Baseline `e80da01`. Profiling 10 real 8-sticker Unframed sheets (คุณย่าของเรา No.1 `1–5.png`, BIIIGBEE-ครูน่ารัก 1 `-1…-5.png`, copied to a temporary folder; Auto background, alpha-haze cleanup, remove frame numbers, AI Off) showed 37.4 s in `_run_sheet` with one worker. Of that, 13.6 s was Pillow `optimize=True` PNG encoding and 7.8 s was legacy frame cleanup (frame colors measured twice per frame and per-row/column Python scans).
+
+Changes:
+- New `png_io.save_png()` writes every sticker PNG (engine prepared/cut, paired cut, single-sticker reprocess, mask-editor save, canvas export) once at zlib level 6 and returns size and SHA-256 from the written bytes, so the engine no longer rereads outputs to hash them. The PNG files are lossless and pixel-identical. They are about 3.7% larger: 34.66 → 35.93 MB for 160 files, with the largest at 380 KB. New runs therefore have different file hashes than earlier runs of the same pixels.
+- `frame_cleanup`: the engine measures frame colors once and passes them to both cleanup passes. The outside-rule scan is vectorized, and component checks use bounding-box windows. A frozen copy of the previous module (`engine/tests/frame_cleanup_reference.py`) is the parity oracle in `test_frame_cleanup_parity.py`.
+- New Batch projects default **Parallel sheets** to `min(4, logical CPUs − 1)` instead of 2. Saved projects keep their stored value. The legacy single-folder UI uses the same helper.
+
+Verification:
+- Real-sheet parity (`output/cut-performance-20261130/parity.json`): 160 prepared/cut PNGs have identical decoded RGBA and mode. `sheet_report.json` is identical apart from hash/size fields. 40 of the 80 frames had frame-cleanup activity, so the optimized cleanup path was exercised. Source hashes are unchanged.
+- Focused: `.venv\Scripts\python.exe -m pytest engine/tests/test_performance_defaults.py engine/tests/test_frame_cleanup_parity.py engine/tests/test_frame_cleanup.py engine/tests/test_batch_project.py engine/tests/test_core.py -q` — **87 passed, 1 skipped**.
+- Full: `.venv\Scripts\python.exe -m pytest engine/tests -q` — **372 passed, 10 skipped in 113.89 s**. The skips are the same opt-in/private/live cases as before.
+- Wall time for the same 10 sheets with spawned workers (`scale_before.txt`, `scale_after.txt`; one run each on an 8-logical-CPU Windows machine with output on C:):
+
+| Workers | Before | After |
+|---|---|---|
+| 1 | 38.6 s | 23.4 s |
+| 2 | 21.9 s | 14.0 s |
+| 4 | 14.2 s | 9.9 s |
+| 6 | 13.2 s | 10.3 s |
+
+  The old default of 2 took 21.9 s; the new default of 4 takes 9.9 s.
+
+Limits: these are single runs, not a controlled benchmark. Disk speed (F:, Google Drive G:) and antivirus scanning will change absolute times. Grid-mode sheets were covered by the suite but not benchmarked. Pixel parity means no new visual-approval claim: earlier artwork-review status is unchanged. No installer was rebuilt.

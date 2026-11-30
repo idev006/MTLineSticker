@@ -59,10 +59,11 @@ def reprocess_sticker(project,job_id,frame,destination,should_cancel=None):
     directory=paths.output/job.id/identity()
     directory.mkdir(parents=True)
     path=directory/f'{frame:02d}.png'
-    Image.fromarray(result['rgba']).save(path,dpi=(72,72),optimize=True)
+    from .png_io import save_png
+    save_png(result['rgba'],path)
     cut_directory=directory/'cut'; cut_directory.mkdir()
     cut_path=cut_directory/f'{frame:02d}.png'
-    Image.fromarray(result['artwork']).save(cut_path,dpi=(72,72),optimize=True)
+    save_png(result['artwork'],cut_path)
     validation=StaticStickerValidator().validate(path)
     if not validation.passed: raise ValueError('Technical validation failed: '+', '.join(validation.issues))
     if should_cancel and should_cancel(): raise ProcessingCancelled('Cancelled; saved draft was not applied')
