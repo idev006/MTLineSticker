@@ -31,7 +31,7 @@ def test_alt_handle_and_anchor_gestures(tmp_path):
     app=QApplication.instance() or QApplication([]);path,_=sample(tmp_path)
     d=MaskDialog(str(path));d.show();app.processEvents();d.view.set_zoom(3);d.view.centerOn(80,80)
     d.tool_buttons['Pen'].setChecked(True);d.view.pen_nodes=[[(70,70),(50,70),(90,70)]]
-    d.handle_mode.setCurrentText('Mirrored');vp=d.view.viewport()
+    d.handle_mode.setCurrentIndex(d.handle_mode.findData('Mirrored'));vp=d.view.viewport()
     def pos(x,y):return d.view.mapFromScene(QPointF(x+.5,y+.5))
     def drag(a,b,modifier=Qt.NoModifier):
         QTest.mousePress(vp,Qt.LeftButton,modifier,pos(*a));QTest.mouseMove(vp,pos(*b));QTest.mouseRelease(vp,Qt.LeftButton,modifier,pos(*b))

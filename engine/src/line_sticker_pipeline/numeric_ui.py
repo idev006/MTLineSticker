@@ -29,13 +29,13 @@ class NumericControl(QWidget):
         self.spin.setMinimumWidth(78)
         self.spin.setButtonSymbols(QAbstractSpinBox.NoButtons)
         self.minus=QPushButton('−'); self.plus=QPushButton('+')
-        for control,label in ((self.minus,'Decrease'),(self.plus,'Increase')):
+        for control,label in ((self.minus,'ลด'),(self.plus,'เพิ่ม')):
             control.setFixedSize(30,32)
 
             control.setAccessibleName(label+' '+name)
-            control.setToolTip(f'{label} {name} · range {low}–{high}{suffix}')
+            control.setToolTip(f'{label} {name} · ช่วง {low}–{high}{suffix}')
         self.minus.clicked.connect(self.spin.stepDown); self.plus.clicked.connect(self.spin.stepUp)
-        self.slider.setAccessibleName(name+' slider'); self.spin.setAccessibleName(name+' exact value')
+        self.slider.setAccessibleName(name+' แถบเลื่อน'); self.spin.setAccessibleName(name+' ค่าที่แน่นอน')
         layout.addWidget(self.slider,1); layout.addWidget(self.minus); layout.addWidget(self.spin); layout.addWidget(self.plus)
         self.slider.valueChanged.connect(self.spin.setValue)
         self.spin.valueChanged.connect(self.changed)

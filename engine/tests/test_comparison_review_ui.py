@@ -28,7 +28,7 @@ def test_fit_survives_unlink_and_resize_but_manual_zoom_does_not_refit():
         assert all(not v.fit_mode for v in dialog.comparable)
         dialog.resize(1400,900);app.processEvents()
         assert all(abs(v.transform().m11()-3)<.001 for v in dialog.comparable)
-        next(b for b in dialog.findChildren(QPushButton) if b.text()=='Fit both').click()
+        next(b for b in dialog.findChildren(QPushButton) if b.text()=='พอดีจอทั้งคู่').click()
         assert all(v.fit_mode for v in dialog.comparable)
     finally:
         dialog.close()
@@ -43,8 +43,8 @@ def test_compact_cyan_controls_explain_scope_and_do_not_change_pixels():
         assert dialog.minimumSizeHint().width()<=1024
         summary=dialog.findChild(QLabel,'edgeReviewSummary')
         assert summary.wordWrap()
-        assert 'cyan' in dialog.edge_toggle.text().lower()
-        assert 'Zero candidates does not mean' in summary.text()
+        assert 'สีฟ้า' in dialog.edge_toggle.text()
+        assert 'ถ้าได้ 0 ไม่ได้แปลว่าภาพสะอาด' in summary.text()
         dialog.edge_focus.click()
         dialog.blink.setChecked(True);dialog.blink.setChecked(False)
         assert dialog.comparable[-1].image_item.pixmap().toImage()==image

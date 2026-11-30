@@ -607,3 +607,40 @@ Verification:
 - Visual: sheet 5 #07, #08, #03 and sheet 2 #06 were compared on white and dark across three runs (before fixes / edge unmix / pockets) in `output/pocket-investigation-20261130/pocket_real_zoom.png`. The magenta specks and pocket rims are gone; captions and artwork are unchanged at zoom scale.
 
 Limits: thresholds are calibrated on one set with a magenta sheet. A caption printed in the exact sheet colour with flat fill would be treated as a pocket and removed, so check captions after Run. Not all 40 outputs were inspected at full size, and this is not artwork approval.
+
+## 2026-11-30 — Desktop UI audit and fixes (B1–B4, U1–U3)
+
+The real Desktop app was audited with the root `.venv` on copies of the 5 "คุณย่าของเรา No.1" sheets. Findings are in `output/ui-audit-20261130/FINDINGS.md` (git-ignored). Fixed in this change:
+
+- **B1 F1 manual was stale.** `docs/user/*.html` had not been regenerated since d1247dd, so today's manual edits were not in the page F1 opens. Added `line_sticker_pipeline.user_docs` (reproduces the earlier hand-generated HTML byte-for-byte for both documents) and `test_user_docs.py`, which fails when an HTML page differs from its Markdown. After editing a manual run `.venv\Scripts\python.exe -m line_sticker_pipeline.user_docs`.
+- **B2 About showed 0.2.0.** The editable install kept old metadata. About now reads `engine/pyproject.toml` (0.3.1) and falls back to package metadata.
+- **B3 tests overwrote the user's settings.** Batch window tests used the real `QSettings('MTDEV','BatchWorkspace')`, so the output-folder picker opened in a pytest temp folder. `engine/tests/conftest.py` now redirects QSettings in the UI modules to a per-test INI file. The registry `output_root` was unchanged after a full suite run.
+- **B4 "Edit sticker pixels" stayed disabled after Reprocess.** Its state was copied from `isEnabled()` while the inspector was disabled by the running worker; it now uses the same condition as Reprocess.
+- **U1 Grid on an unframed sheet gave no hint.** Inspect (Grid mode) now runs a local Unframed analysis and, when it is confident, finds a different count and matches Expected stickers if set, explains this and offers "Switch this sheet to Unframed stickers … and inspect again" (a sheet override; the Grid inspection is not recorded). Real data: Grandma sheets 1–4 suggest 8 (Grid found 4, 5, 2, 4); sheet 5 (Grid also 8) does not; no suggestion on 6 green-framed เข้น้อย sheets or the SET-001 sheet, with Expected 0 or 8.
+- **U2 Export asked for a folder before reporting a block.** Readiness is checked first (`review_export.reviewed_rows`), and the warning includes how many stickers are not yet Approved.
+- **U3 output folder asked on every Run/Reprocess.** Asked once per opened project, then reused (status bar shows it); new toolbar button **Output folder…** changes it; opening another project asks again.
+
+Tests: new `test_ui_audit_fixes.py` (8) and `test_user_docs.py` (3); the new tests fail at collection on the old source. One existing stub in `test_safety_workflow.py` was updated for the new `inspect_sheet(..., suggest_mode=)` keyword. Full suite: **394 passed, 10 skipped** (`.venv\Scripts\python.exe -m pytest engine/tests -q`); skips are the same private-fixture/live-provider cases.
+
+Visual check in the running app: About shows 0.3.1; the Output folder… button is present; Inspect on Grandma sheet 1 in Grid mode shows the suggestion and the switch button, and after switching it shows 8 Unframed regions; Export on an unrun sheet shows "Export blocked" without opening a folder picker. The remaining usability items (U4–U9) and the unused `ui.py MainWindow` are not changed.
+
+## 2026-11-30 — Thai interface with Arabic digits; image-editor audit
+
+**Image editor audit (before translation).** Every tool was driven offscreen with real mouse events on a copy of a Grandma output: Lasso and Polygon selection, Pen path → selection, Paint inside a selection, Pick paint color, Erase, Restore, Undo, Replace color with "all matching", Remove background (4536 px made transparent), Next with unsaved edits (discard prompt), Save new revision. All worked. Restore with a soft brush (hardness 80) returns alpha only partly in one pass (120 px left below original); this is how a soft brush works, and the editor note now says a second pass may be needed.
+
+**Thai UI.** All user-facing text in the Desktop windows and dialogs is Thai: main window, settings tabs, result cards, Inspect, scoped frame-colour deletion, image editor, preview/compare, background picker, sticker viewer, prepare canvas, About. New `thai_ui.py` holds shared wording: status and review names, editor tool names, a Qt translator for built-in buttons (OK/Cancel/Yes/No/Save/Discard/Close, colour dialog) — it returns `None` for unlisted text so Qt keeps its own wording — and `thai_message()`, which translates known processing-layer messages (block reasons, progress, export errors) at display time. Engine reports, JSON, project files and test-facing internal values stay English, so old projects load unchanged. Combo boxes that previously used their English text as a key (editor operation, Pen mode, handle mode, cleanup mode, background-picker tool/scope) now carry the key as item data. Proof colour names are Thai keys in `proof_colors.py`.
+
+Digits: the application locale remains `QLocale.C`; `test_thai_ui.py` checks a spin box shows `1234` even with a Thai default locale, and that no UI source file contains Thai digits. Long hint labels wrap so Thai text does not widen dialogs (Inspect had grown to 1320 px).
+
+Not translated: native Windows file/folder pickers (Windows language), technical names (PNG, AI, OpenRouter, LINE, px), raw mode/status codes inside "system details", and rare project-file validation errors.
+
+Tests: 26 existing UI tests asserted English wording or selected combo items by English text; they now assert the Thai wording or select by data. New `test_thai_ui.py` (5). Full suite **399 passed, 10 skipped**. Renders with the real Windows platform (windows not shown) are in `output/ui-audit-20261130/thai-ui/` (git-ignored); the Thai manual labels were renamed to match the screens and the F1 HTML regenerated. Not yet checked by the owner in the running app.
+
+## 2026-11-30 — UI audit U5–U8
+
+- **U5 history comparison mislabelled.** Compare revision history opened the generic preview dialog: title "ดูตัวอย่างการเปลี่ยนแปลง", right pane "ตัวอย่างตามค่าปัจจุบัน", note prefixed "พื้นหลัง:". It now says "เทียบประวัติการแก้ไข", panes "ฉบับก่อนหน้าที่เลือก" / "ผลที่บันทึกปัจจุบัน", and no background prefix (the source-pixel comparison also gets its own title). Revision entries already show date and time.
+- **U6 stale status bar.** Adding sheets, removing sheets, opening and saving a project, and changing a review state now replace the status message (e.g. "เพิ่ม 1 ชีตแล้ว", "บันทึกโปรเจกต์แล้ว: …"); a review message appears only when the change succeeded (`perform` now returns success).
+- **U7 settings tabs cut off.** The tab bar needed 367 px in a ~330 px panel. Two tabs were shortened ("ขอบภาพ", "แยกชีต / AI"; now 336 px), the property panel starts at 400 px with a 380 px minimum so a narrower saved layout cannot hide tabs again.
+- **U8 dialogs taller than the screen.** New `window_fit.fit_to_screen` sizes the main window and every large dialog (image editor, Inspect, scoped cleanup, preview/compare, background picker, sticker viewer, prepare canvas) to at most 92 % of the available screen. On this machine (1536×816 available) the editor opens at 1050×750; its minimum content height is 574 px.
+
+Tests: 4 new tests in `test_ui_audit_fixes.py`. Full suite **403 passed, 10 skipped**. Manual tab names updated and F1 HTML regenerated. Real-platform renders (windows not shown) confirm all five settings tabs visible without scroll arrows. Not yet checked by the owner in the running app.

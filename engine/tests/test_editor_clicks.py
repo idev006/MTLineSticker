@@ -22,7 +22,7 @@ def test_viewport_selection_and_tolerance(tmp_path,zoom):
     point=d.view.mapFromScene(QPointF(80.5,80.5))
     QTest.mouseClick(d.view.viewport(),Qt.LeftButton,Qt.NoModifier,point)
     assert d.session.selection.sum()==1800
-    assert 'Source #C86414' in d.click_note.text()
+    assert 'สีต้นทาง #C86414' in d.click_note.text()
     assert d.replace_button.isEnabled()
     d.tool_controls['tolerance'].setValue(25)
     assert d.session.selection.sum()==3600
@@ -36,7 +36,7 @@ def test_viewport_selection_and_tolerance(tmp_path,zoom):
     d.view.centerOn(30,30); app.processEvents()
     point=d.view.mapFromScene(QPointF(30.5,30.5))
     QTest.mouseClick(d.view.viewport(),Qt.LeftButton,Qt.NoModifier,point)
-    assert not d.session.selection.any() and 'transparent' in d.click_note.text()
+    assert not d.session.selection.any() and 'โปร่งใส' in d.click_note.text()
     assert not d.replace_button.isEnabled()
     d.clear_selection(); d.tool_controls['tolerance'].setValue(40)
     assert not d.session.selection.any()
@@ -50,7 +50,7 @@ def test_explicit_remove_scope_and_preview(tmp_path):
     draw.rectangle((110,110,139,139),fill=(200,100,20,255))
     im.save(path,dpi=(72,72)); original=path.read_bytes()
     d=MaskDialog(str(path)); d.show(); app.processEvents()
-    d.operation.setCurrentText('Remove background')
+    d.operation.setCurrentIndex(d.operation.findData('remove'))
     assert d.color_button.isHidden() and not d.transparent_target.isHidden()
     assert not d.apply_button.isEnabled()
     point=d.view.mapFromScene(QPointF(70.5,70.5))
@@ -64,7 +64,7 @@ def test_explicit_remove_scope_and_preview(tmp_path):
     assert d.session.alpha[70,70]==0 and d.session.alpha[120,120]==0
     assert path.read_bytes()==original
     d.action(d.session.undo); assert not d.session.dirty
-    d.operation.setCurrentText('Replace color')
+    d.operation.setCurrentIndex(d.operation.findData('replace'))
     assert not d.color_button.isHidden() and d.transparent_target.isHidden()
     assert not d.session.selection.any() and not d.replace_button.isEnabled()
     d.accept()

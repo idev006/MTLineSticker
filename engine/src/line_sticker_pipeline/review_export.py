@@ -9,7 +9,8 @@ from .validator import StaticStickerValidator
 from .paired_outputs import pair_state
 
 
-def export_reviewed(project,destination):
+def reviewed_rows(project):
+    """Validate the project for export and return the rows to copy."""
     project.validate(); rows=[]
     for job in project.jobs:
         if not job.enabled: continue
@@ -28,6 +29,11 @@ def export_reviewed(project,destination):
             rows.append({'job':job.id,'frame':frame,'source':path,'sha256':sha256_file(Path(path)),
                          'cut_source':cut_path,'cut_sha256':sha256_file(Path(cut_path))})
     if not rows: raise ValueError('No enabled reviewed outputs')
+    return rows
+
+
+def export_reviewed(project,destination):
+    rows=reviewed_rows(project)
     root=Path(destination).expanduser().resolve(); root.mkdir(parents=True,exist_ok=True)
     target=root/('reviewed-'+uuid.uuid4().hex)
     with tempfile.TemporaryDirectory(prefix='.export-',dir=root) as temporary:

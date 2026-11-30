@@ -12,6 +12,8 @@ from .proof_colors import PROOF_COLORS
 from .sheet_preflight import inspect_sheet
 from .unframed_detection import analysis_status as unframed_analysis_status
 from .scoped_cleanup import deletion_mask
+from .thai_ui import UNFRAMED_STATUS_TEXT, thai_message, wrapped_label
+from .window_fit import fit_to_screen
 
 
 def rgba(image):
@@ -49,11 +51,11 @@ class SheetView(InspectionView):
 class PreflightDialog(QDialog):
     def __init__(self,project,job_id,parent=None):
         super().__init__(parent)
-        self.setWindowTitle('Inspect sheet before processing'); self.resize(1050,800)
-        self.selected_frame=None
-        image,self.report=inspect_sheet(project,job_id)
+        self.setWindowTitle('ตรวจชีตก่อนประมวลผล'); fit_to_screen(self,1050,800)
+        self.selected_frame=None; self.switch_to_unframed=False
+        image,self.report=inspect_sheet(project,job_id,suggest_mode=True)
         layout=QVBoxLayout(self); row=QHBoxLayout(); layout.addLayout(row)
-        row.addWidget(QLabel('Expected stickers (0 = unspecified)'))
+        row.addWidget(QLabel('จำนวนสติกเกอร์ที่คาดไว้ (0 = ไม่ระบุ)'))
         self.expected=QSpinBox(); self.expected.setRange(0,999); self.expected.setValue(project.job(job_id).expected_count)
         self.expected.setLocale(QLocale.c())
         row.addWidget(self.expected)
@@ -65,7 +67,7 @@ class PreflightDialog(QDialog):
         from .crop_risk_ui import add_risk_overlay
         self.risk_overlays=[]
         if self.view.show_masks:
-            self.mask_toggle=QCheckBox('Show predicted sticker masks (cyan)'); self.mask_toggle.setChecked(True)
+            self.mask_toggle=QCheckBox('แสดงพื้นที่สติกเกอร์ที่คาดว่าจะตัด (สีฟ้า)'); self.mask_toggle.setChecked(True)
             self.mask_toggle.toggled.connect(self.set_masks_visible); layout.addWidget(self.mask_toggle)
         for frame in self.report['frames']:
             if self.report.get('analysis_mode')=='unframed':
@@ -83,30 +85,41 @@ class PreflightDialog(QDialog):
             label.setBrush(QColor('black')); label.setPos(frame['frame'][0]+4,frame['frame'][1]+4)
             font=label.font(); font.setPixelSize(max(16,round(image.shape[1]/65))); font.setBold(True); label.setFont(font)
         if self.report.get('analysis_mode')=='unframed':
-            layout.addWidget(QLabel('Cyan fill: locally predicted silhouette mask · Orange dashed: candidate bounds · Double-click a candidate to preview its crop. The mask is rerun by the Engine; inspect each exported cut because the preview does not auto-approve it.\nCtrl+wheel: zoom · Drag: pan.'))
+            layout.addWidget(wrapped_label('พื้นสีฟ้า: รูปทรงที่คาดว่าจะตัด · เส้นประสีส้ม: ขอบเขตแต่ละดวง · ดับเบิลคลิกเพื่อดูตัวอย่างการตัดดวงนั้น ตอนประมวลผลโปรแกรมจะวิเคราะห์ใหม่อีกครั้ง ให้ตรวจทุกดวงหลังประมวลผล เพราะตัวอย่างนี้ไม่ใช่การอนุมัติ\nCtrl+ล้อเมาส์: ซูม · ลาก: เลื่อนภาพ'))
         else:
-            risk_toggle=QCheckBox('Show opaque crop-edge risk (magenta; frame ink may trigger)'); risk_toggle.setChecked(True)
+            risk_toggle=QCheckBox('แสดงจุดเสี่ยงที่ขอบครอปทึบ (สีบานเย็น อาจเกิดจากหมึกกรอบได้)'); risk_toggle.setChecked(True)
             risk_toggle.toggled.connect(lambda checked:[item.setVisible(checked) for item in self.risk_overlays]); layout.addWidget(risk_toggle)
-            layout.addWidget(QLabel('Orange: detected frame · Purple dashed: inferred frame, inspect it · Cyan: actual crop · Double-click a frame to preview.\nCtrl+wheel: zoom · Drag: pan. Geometry checks do not certify complete artwork.'))
-        close=QPushButton('Save expected count / close'); close.clicked.connect(self.accept); layout.addWidget(close)
-        cancel=QPushButton('Cancel'); cancel.clicked.connect(self.reject); row.addWidget(cancel)
+            layout.addWidget(wrapped_label('สีส้ม: กรอบที่ตรวจพบ · เส้นประสีม่วง: กรอบที่สร้างจากตำแหน่งข้างเคียง ควรตรวจ · สีฟ้า: แนวครอปจริง · ดับเบิลคลิกกรอบเพื่อดูตัวอย่าง\nCtrl+ล้อเมาส์: ซูม · ลาก: เลื่อนภาพ การตรวจรูปทรงไม่รับรองว่าตัวงานครบ'))
+        if self.report.get('unframed_suggestion'):
+            switch=QPushButton(f"เปลี่ยนชีตนี้เป็นแบบไม่มีกรอบ (พบ {self.report['unframed_suggestion']['count']} ดวง) แล้วตรวจใหม่")
+            switch.setAccessibleName('เปลี่ยนชีตนี้เป็นแบบไม่มีกรอบ')
+            switch.clicked.connect(self.choose_unframed); layout.addWidget(switch)
+        close=QPushButton('บันทึกจำนวนที่คาดไว้ / ปิด'); close.clicked.connect(self.accept); layout.addWidget(close)
+        cancel=QPushButton('ยกเลิก'); cancel.clicked.connect(self.reject); row.addWidget(cancel)
         self.view.selected.connect(self.choose); self.update_note()
         QTimer.singleShot(0,self.view.fit_image)
 
     def update_note(self):
         count=self.report['count']; expected=self.expected.value()
-        messages=[f'Detected: {count}']
-        if expected and expected!=count: messages.append(f'Expected {expected}: processing will be blocked.')
-        messages.extend(e for e in self.report['errors'] if not e.startswith('Expected '))
+        messages=[f'ตรวจพบ: {count}']
+        if expected and expected!=count: messages.append(f'คาดไว้ {expected} ดวง แต่ตรวจพบ {count} ดวง: ประมวลผลชีตนี้ไม่ได้จนกว่าจะตรงกัน')
+        messages.extend(thai_message(e) for e in self.report['errors'] if not e.startswith('Expected '))
         if self.report.get('analysis_mode')=='unframed':
             analysis=self.report.get('analysis',{})
             status=unframed_analysis_status(analysis,expected)
-            messages.append(f"Unframed status: {status} · regions: {count} · ambiguous pixels: {analysis.get('ambiguous_background_pixels',0)}")
-            if analysis.get('overlap'): messages.append('Candidate bounds overlap; processing is blocked until the local analysis is safe.')
-            elif status=='uncertain_background': messages.append('Sheet border is not sufficiently uniform; processing will be blocked.')
-            messages.append('Cyan mask is a local proposal, not a quality approval; inspect every cut after processing.')
-        messages.extend(self.report['warnings'])
+            messages.append(f"สถานะแบบไม่มีกรอบ: {UNFRAMED_STATUS_TEXT.get(status,status)} · จำนวนบริเวณ: {count} · พิกเซลที่ไม่แน่ใจ: {analysis.get('ambiguous_background_pixels',0)}")
+            if analysis.get('overlap'): messages.append('ขอบเขตของบางดวงซ้อนกัน ประมวลผลไม่ได้จนกว่าการวิเคราะห์จะปลอดภัย')
+            elif status=='uncertain_background': messages.append('ขอบชีตมีสีไม่สม่ำเสมอพอ ประมวลผลชีตนี้ไม่ได้')
+            messages.append('พื้นที่สีฟ้าเป็นเพียงข้อเสนอจากการวิเคราะห์ ไม่ใช่การอนุมัติคุณภาพ ให้ตรวจทุกดวงหลังประมวลผล')
+        messages.extend(thai_message(w) for w in self.report['warnings'])
+        suggestion=self.report.get('unframed_suggestion')
+        if suggestion:
+            messages.append(f"โหมดมีกรอบพบ {suggestion['grid_count']} กรอบ แต่โหมดไม่มีกรอบพบ {suggestion['count']} ดวง "
+                            'ชีตนี้อาจไม่มีกรอบพิมพ์ ควรเปลี่ยนวิธีแยกชีตเป็นแบบไม่มีกรอบ')
         self.note.setText('\n'.join(messages))
+
+    def choose_unframed(self):
+        self.switch_to_unframed=True; self.accept()
 
     def set_masks_visible(self,visible):
         self.view.show_masks=visible; self.view.viewport().update()
@@ -159,12 +172,12 @@ class CleanupView(InspectionView):
 
 class CleanupDialog(QDialog):
     def __init__(self,project,job_id,frame,parent=None):
-        super().__init__(parent); self.setWindowTitle(f'Scoped frame-color deletion — sticker {frame}'); self.resize(1000,760)
+        super().__init__(parent); self.setWindowTitle(f'ลบสีกรอบเฉพาะพื้นที่ — สติกเกอร์ {frame}'); fit_to_screen(self,1000,760)
         from .background import resolve_guidance
         image,report=inspect_sheet(project,job_id)
-        if not 1<=frame<=report['count']: raise ValueError('Select a detected sticker number')
+        if not 1<=frame<=report['count']: raise ValueError('เลือกหมายเลขสติกเกอร์ที่ตรวจพบ')
         bounds=report['frames'][frame-1]['crop']
-        if bounds is None: raise ValueError('Fix crop geometry before drawing cleanup areas')
+        if bounds is None: raise ValueError('แก้ขอบเขตครอปก่อนวาดพื้นที่ลบ')
         x,y,w,h=bounds; self.crop=image[y:y+h,x:x+w].copy()
         job=project.job(job_id); config=project.effective(job,frame)
         self.protected=resolve_guidance(config.background_guidance,job.source_hash,frame,list(bounds))[2]
@@ -173,21 +186,23 @@ class CleanupDialog(QDialog):
         self.base={'source':job.source_hash,'frame':frame,'crop':list(bounds),'color':[0,255,0],'tolerance':25,'polygons':[]}
         self.color=None; self.polygons=[]; self.result_rules=None
         layout=QVBoxLayout(self)
-        note=QLabel('Pick a visible frame/remnant color, draw allowed-delete polygons, then inspect the red removal preview.\nOnly this explicit color pass is restricted by these areas; other configured processing remains active.'); note.setWordWrap(True); layout.addWidget(note)
+        note=QLabel('ดูดสีกรอบหรือเศษกรอบที่มองเห็น วาดรูปหลายเหลี่ยมกำหนดพื้นที่ที่อนุญาตให้ลบ แล้วตรวจตัวอย่างส่วนที่จะลบ (สีแดง)\nพื้นที่นี้จำกัดเฉพาะการลบสีครั้งนี้ การประมวลผลอื่นที่ตั้งไว้ยังทำงานตามปกติ'); note.setWordWrap(True); layout.addWidget(note)
         row=QHBoxLayout(); layout.addLayout(row)
-        self.mode=QComboBox(); self.mode.addItems(['Pick frame color','Polygon','Pan']); row.addWidget(self.mode)
-        self.swatch=QLabel('No color picked'); row.addWidget(self.swatch)
-        row.addWidget(QLabel('RGB distance tolerance')); self.tolerance=QSpinBox(); self.tolerance.setRange(0,255); self.tolerance.setValue(25); row.addWidget(self.tolerance)
+        self.mode=QComboBox()
+        for label,value in (('ดูดสีกรอบ','Pick frame color'),('วาดพื้นที่หลายเหลี่ยม','Polygon'),('เลื่อนภาพ','Pan')): self.mode.addItem(label,value)
+        row.addWidget(self.mode)
+        self.swatch=QLabel('ยังไม่ได้ดูดสี'); row.addWidget(self.swatch)
+        row.addWidget(QLabel('ค่าความต่างสี (RGB)')); self.tolerance=QSpinBox(); self.tolerance.setRange(0,255); self.tolerance.setValue(25); row.addWidget(self.tolerance)
         self.tolerance.setLocale(QLocale.c())
-        self.preview=QCheckBox('Show deleted pixels as transparent'); row.addWidget(self.preview)
+        self.preview=QCheckBox('แสดงส่วนที่จะลบเป็นโปร่งใส'); row.addWidget(self.preview)
         self.view=CleanupView(pixmap(rgba(self.crop))); layout.addWidget(self.view,1)
         self.status=QLabel(); self.status.setWordWrap(True); layout.addWidget(self.status)
         row=QHBoxLayout(); layout.addLayout(row)
-        for title,callback in [('Undo polygon',self.undo_polygon),('Add color rule',self.add_rule),('Clear all rules for this sticker',self.clear_rules),('Fit',self.view.fit_image),('Save rules',self.save_rules),('Cancel',self.reject)]:
+        for title,callback in [('เลิกทำรูปหลายเหลี่ยม',self.undo_polygon),('เพิ่มกฎสี',self.add_rule),('ล้างกฎทั้งหมดของสติกเกอร์นี้',self.clear_rules),('พอดีจอ',self.view.fit_image),('บันทึกกฎ',self.save_rules),('ยกเลิก',self.reject)]:
             button=QPushButton(title); button.clicked.connect(callback); row.addWidget(button)
         colors=QComboBox(); colors.addItems(PROOF_COLORS); colors.currentTextChanged.connect(self.set_background); layout.addWidget(colors)
-        layout.addWidget(QLabel('Polygon: click points, Enter/double-click finishes, Esc discards unfinished path. Empty area never deletes the whole image.'))
-        self.mode.currentTextChanged.connect(self.set_mode); self.set_mode(self.mode.currentText())
+        layout.addWidget(wrapped_label('หลายเหลี่ยม: คลิกทีละจุด กด Enter หรือดับเบิลคลิกเพื่อจบ Esc เพื่อทิ้งเส้นที่ยังไม่เสร็จ ถ้าไม่วาดพื้นที่ จะไม่มีการลบทั้งภาพ'))
+        self.mode.currentIndexChanged.connect(lambda _:self.set_mode(self.mode.currentData())); self.set_mode(self.mode.currentData())
         self.view.sampled.connect(self.sample); self.view.polygonReady.connect(self.add_polygon)
         self.tolerance.valueChanged.connect(self.refresh); self.preview.toggled.connect(self.refresh)
         self.refresh(); QTimer.singleShot(0,self.view.fit_image)
@@ -204,7 +219,7 @@ class CleanupDialog(QDialog):
         if self.crop.shape[2]==4 and self.crop[y,x,3]==0: return
         self.color=[int(v) for v in self.crop[y,x,:3][::-1]]
         self.swatch.setText('#'+''.join(f'{v:02X}' for v in self.color))
-        self.mode.setCurrentText('Polygon'); self.refresh()
+        self.mode.setCurrentIndex(self.mode.findData('Polygon')); self.refresh()
 
     def add_polygon(self,points):
         self.polygons.append(points); self.refresh()
@@ -221,10 +236,10 @@ class CleanupDialog(QDialog):
 
     def add_rule(self):
         if self.color is None or not self.polygons: return
-        self.rules=self.current_rules(); self.polygons=[]; self.color=None; self.swatch.setText('Pick next color'); self.mode.setCurrentText('Pick frame color'); self.refresh()
+        self.rules=self.current_rules(); self.polygons=[]; self.color=None; self.swatch.setText('ดูดสีถัดไป'); self.mode.setCurrentIndex(self.mode.findData('Pick frame color')); self.refresh()
 
     def clear_rules(self):
-        self.rules=[]; self.polygons=[]; self.color=None; self.view.points=[]; self.swatch.setText('No color picked'); self.refresh()
+        self.rules=[]; self.polygons=[]; self.color=None; self.view.points=[]; self.swatch.setText('ยังไม่ได้ดูดสี'); self.refresh()
 
     def refresh(self,*args):
         picture=rgba(self.crop)
@@ -233,17 +248,17 @@ class CleanupDialog(QDialog):
             mask=deletion_mask(self.crop,self.current_rules(),self.base['source'],self.base['frame'],self.base['crop'],self.protected)
             if self.preview.isChecked(): picture[mask,3]=0
             else: picture[mask,:3]=[255,40,40]; picture[mask,3]=255
-            self.status.setText(f'{int(mask.sum())} pixels targeted · {len(self.rules)} saved rules + {len(self.polygons)} current polygons. Local protection is preserved.')
+            self.status.setText(f'พิกเซลที่จะลบ {int(mask.sum())} · กฎที่บันทึก {len(self.rules)} + รูปหลายเหลี่ยมปัจจุบัน {len(self.polygons)} · ยังคงการป้องกันตัวงานไว้')
         except ValueError as exc: self.status.setText(str(exc))
         self.view.image_item.setPixmap(pixmap(picture))
         self.view.viewport().update()
 
     def save_rules(self):
         if self.view.points:
-            QMessageBox.warning(self,'Unfinished polygon','Finish with Enter or discard with Esc before saving.'); return
+            QMessageBox.warning(self,'รูปหลายเหลี่ยมยังไม่เสร็จ','กด Enter เพื่อจบ หรือ Esc เพื่อทิ้ง ก่อนบันทึก'); return
         try:
             rules=self.current_rules()
             deletion_mask(self.crop,rules,self.base['source'],self.base['frame'],self.base['crop'],self.protected)
         except ValueError as exc:
-            QMessageBox.warning(self,'Cleanup rules',str(exc)); return
+            QMessageBox.warning(self,'กฎการลบสี',thai_message(str(exc))); return
         self.result_rules=self.other+rules; self.accept()

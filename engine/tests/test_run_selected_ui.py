@@ -42,7 +42,7 @@ def test_run_selected_real_worker(tmp_path,monkeypatch,second_enabled):
     assert len(w.cards)==2
     w.output_view.setCurrentIndex(w.output_view.findData('cut')); app.processEvents()
     assert len(w.cards)==2 and all(Path(card.path).parent.name=='cut' for card in w.cards)
-    assert 'SYNCED' in w.result_note.text()
+    assert 'ครบคู่' in w.result_note.text()
     assert w.project.jobs[2]==before[1]
     if second_enabled:
         assert w.project.jobs[1].status=='COMPLETED' and len(w.project.jobs[1].outputs)==2
@@ -110,15 +110,15 @@ def test_active_batch_window_exposes_sheet_modes_and_requires_remote_consent(tmp
     monkeypatch.setattr(QMessageBox,'question',lambda *args:messages.append(args[2]) or QMessageBox.Cancel)
     monkeypatch.setattr(QFileDialog,'getExistingDirectory',lambda *args,**kwargs:dialogs.append(1) or str(tmp_path/'out'))
     w.start([job.id])
-    assert messages and 'Source images may be transmitted to OpenRouter' in messages[0]
-    assert 'input.png — AUTO' in messages[0]
+    assert messages and 'ภาพต้นฉบับอาจถูกส่งไป OpenRouter' in messages[0]
+    assert 'input.png — อัตโนมัติ' in messages[0]
     assert not dialogs and w.worker is None
     from line_sticker_pipeline.sheet_preflight import preflight_signature
     w.project.job(job.id).preflight_signature=preflight_signature(w.project,w.project.job(job.id))
     w.project.update([job.id],{'fit_margin':17})
     stale=[]; monkeypatch.setattr(QMessageBox,'warning',lambda *args:stale.append((str(args[1]),str(args[2]))))
     w.start([job.id])
-    assert stale and 'Inspect preview is stale' in stale[0][0]
+    assert stale and 'ผลตรวจชีตล้าสมัย' in stale[0][0]
     assert not dialogs and w.worker is None
     w.dirty=False; w.close()
 
@@ -148,7 +148,7 @@ def test_active_batch_window_starts_worker_only_after_remote_consent(tmp_path,mo
     monkeypatch.setattr('line_sticker_pipeline.batch_ui.BatchWorker',
                         lambda project,output,ids:workers.append(RecordingWorker(project,output,ids)) or workers[-1])
     w.start([job.id])
-    assert questions and 'input.png — ON' in questions[0]
+    assert questions and 'input.png — เปิด' in questions[0]
     assert output_pickers==[1]
     assert len(workers)==1 and workers[0].started and workers[0].ids==[job.id]
     assert w.worker is workers[0]

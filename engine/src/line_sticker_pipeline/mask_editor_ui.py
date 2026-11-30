@@ -10,6 +10,8 @@ from .inspection_ui import InspectionView
 from .guidance_ui import pixmap
 from .proof_colors import PROOF_COLORS
 from .numeric_ui import NumericControl
+from .thai_ui import TOOL_TEXT, thai_message, wrapped_label
+from .window_fit import fit_to_screen
 
 
 class MaskView(InspectionView):
@@ -19,7 +21,7 @@ class MaskView(InspectionView):
     def __init__(self,session):
         super().__init__(pixmap(session.rgba())); self.session=session
         self.tool='Select area'; self.radius=3; self.tolerance=25; self.last=None
-        self.seed=None; self.feedback='Click a visible sticker pixel to select its connected color area.'
+        self.seed=None; self.feedback='คลิกพิกเซลที่มองเห็นบนสติกเกอร์ เพื่อเลือกพื้นที่สีที่ต่อเนื่องกัน'
         self.scope='connected'
         self.paint_color=[255,255,255]; self.diameter=12; self.opacity=100; self.hardness=80; self.lock_alpha=True
         self.pen_nodes=[]; self.pen_dragging=False
@@ -57,7 +59,7 @@ class MaskView(InspectionView):
                 self.pen_nodes.append([point,point,point]); self.pen_selected=len(self.pen_nodes)-1
                 self.pen_target=(self.pen_selected,3)
             else:
-                self.feedback='Maximum 1024 anchors reached.'; self.touched.emit(); event.accept(); return
+                self.feedback='ถึงจำนวนจุดยึดสูงสุด 1024 จุดแล้ว'; self.touched.emit(); event.accept(); return
             self.pen_dragging=True
             self.viewport().update(); event.accept(); return
         if self.tool in ('Lasso','Polygon'):
@@ -86,12 +88,12 @@ class MaskView(InspectionView):
         x,y=self.seed; self.session.select(x,y,self.tolerance,self.scope)
         h,w=self.session.alpha.shape
         if not (0<=x<w and 0<=y<h):
-            self.feedback=f'Click ({x}, {y}) is outside the image. Click inside the sticker.'
+            self.feedback=f'จุดที่คลิก ({x}, {y}) อยู่นอกภาพ ให้คลิกบนสติกเกอร์'
         elif self.session.alpha[y,x]==0:
-            self.feedback=f'Click ({x}, {y}) is transparent. The proof background is not editable image color.'
+            self.feedback=f'จุดที่คลิก ({x}, {y}) โปร่งใส พื้นหลังสำหรับตรวจไม่ใช่สีของภาพที่แก้ได้'
         else:
             rgb=self.session.rgb[y,x]; color='#'+''.join(f'{int(v):02X}' for v in rgb)
-            self.feedback=f'Source {color} at ({x}, {y}) · alpha {int(self.session.alpha[y,x])}/255. Inspect the preview before applying.'
+            self.feedback=f'สีต้นทาง {color} ที่ ({x}, {y}) · ความทึบ {int(self.session.alpha[y,x])}/255 ตรวจตัวอย่างก่อนกดใช้ ถ้าเลือกได้น้อยเกินไป ให้เพิ่มค่าความต่างสี หรือเลือก ทุกพิกเซลที่สีตรงกัน'
 
     def set_tolerance(self,value):
         self.tolerance=value
@@ -169,15 +171,15 @@ class MaskView(InspectionView):
             try:
                 self.session.pen_selection(self.pen_nodes,self.selection_mode)
             except ValueError as exc:
-                self.feedback=str(exc); self.touched.emit(); return
+                self.feedback=thai_message(str(exc)); self.touched.emit(); return
             self.cancel_path(); self.seed=None
-            self.feedback='Pen selection ready. Invert to edit outside the enclosed artwork.'
+            self.feedback='สร้างพื้นที่เลือกจากปากกาแล้ว กดกลับด้านเพื่อแก้นอกพื้นที่ที่ล้อมไว้'
             self.touched.emit(); return
         points=self.path_points; self.path_points=[]; self.last=None
         try:
             self.session.polygon_selection(points,self.selection_mode)
-            self.seed=None; self.feedback='Selection ready. Paint or erase inside the selected area.'
-        except ValueError as exc: self.feedback=str(exc)
+            self.seed=None; self.feedback='พื้นที่เลือกพร้อมแล้ว ระบายหรือลบได้ภายในพื้นที่ที่เลือก'
+        except ValueError as exc: self.feedback=thai_message(str(exc))
         self.touched.emit(); self.viewport().update()
 
     def cancel_path(self):
@@ -273,46 +275,46 @@ class MaskDialog(QDialog):
     def __init__(self,path,parent=None,position=None,total=None):
         super().__init__(parent); self.session=MaskSession(path); self.output=None
         self.navigation=0
-        self.setWindowTitle('Edit sticker — '+self.session.path.name); self.resize(1050,850)
+        self.setWindowTitle('แก้ไขภาพสติกเกอร์ — '+self.session.path.name); fit_to_screen(self,1050,850)
         layout=QVBoxLayout(self)
         if position is not None:
             nav=QHBoxLayout(); layout.addLayout(nav)
-            previous=QPushButton('← Previous'); previous.setEnabled(position>1)
+            previous=QPushButton('← ก่อนหน้า'); previous.setEnabled(position>1)
             previous.clicked.connect(lambda:self.navigate(-1)); nav.addWidget(previous)
-            nav.addWidget(QLabel(f'Sticker {position} of {total}'))
-            next_button=QPushButton('Next →'); next_button.setEnabled(position<total)
+            nav.addWidget(QLabel(f'สติกเกอร์ {position} จาก {total}'))
+            next_button=QPushButton('ถัดไป →'); next_button.setEnabled(position<total)
             next_button.clicked.connect(lambda:self.navigate(1)); nav.addWidget(next_button)
-            save_next=QPushButton('Save & next'); save_next.setEnabled(position<total)
+            save_next=QPushButton('บันทึกแล้วไปถัดไป'); save_next.setEnabled(position<total)
             save_next.clicked.connect(lambda:self.navigate(1,True)); nav.addWidget(save_next)
-        layout.addWidget(QLabel('Repair: select area → paint / erase → inspect → save revision. Color replacement: pick source → preview → apply.'))
+        layout.addWidget(wrapped_label('ซ่อมภาพ: เลือกพื้นที่ → ระบาย / ลบ → ตรวจ → บันทึกฉบับใหม่ · เปลี่ยนสี: เลือกสีต้นทาง → ดูตัวอย่าง → กดใช้'))
         self.operation_panel=QWidget(); row=QHBoxLayout(self.operation_panel); row.setContentsMargins(0,0,0,0); layout.addWidget(self.operation_panel)
-        row.addWidget(QLabel('Operation'))
-        self.operation=QComboBox(); self.operation.addItems(['Replace color','Remove background']); row.addWidget(self.operation)
-        row.addWidget(QLabel('Match scope'))
-        self.scope=QComboBox(); self.scope.addItem('Connected area at click','connected'); self.scope.addItem('All matching pixels in this sticker','all'); row.addWidget(self.scope)
-        self.scope.setToolTip('All matching pixels may include clothing or text with the same color. Inspect preview first.')
+        row.addWidget(QLabel('งานที่ทำ'))
+        self.operation=QComboBox(); self.operation.addItem('เปลี่ยนสี','replace'); self.operation.addItem('ลบเป็นพื้นโปร่งใส','remove'); row.addWidget(self.operation)
+        row.addWidget(QLabel('ขอบเขตที่เลือก'))
+        self.scope=QComboBox(); self.scope.addItem('เฉพาะพื้นที่ต่อเนื่องจากจุดที่คลิก','connected'); self.scope.addItem('ทุกพิกเซลที่สีตรงกันในสติกเกอร์นี้','all'); row.addWidget(self.scope)
+        self.scope.setToolTip('ทุกพิกเซลที่สีตรงกัน อาจรวมเสื้อผ้าหรือตัวอักษรที่สีเดียวกันด้วย ตรวจตัวอย่างก่อน')
         row=QGridLayout(); layout.addLayout(row)
         self.view=MaskView(self.session)
         self.tools=QButtonGroup(self); self.tool_buttons={}
         for index,name in enumerate(('Select area','Lasso','Polygon','Pen','Pan','Paint','Pick paint color','Erase','Restore')):
-            option=QRadioButton({'Select area':'Pick source color','Erase':'Erase brush','Restore':'Restore brush'}.get(name,name)); self.tools.addButton(option); self.tool_buttons[name]=option; row.addWidget(option,index//4,index%4)
+            option=QRadioButton(TOOL_TEXT[name]); self.tools.addButton(option); self.tool_buttons[name]=option; row.addWidget(option,index//4,index%4)
             option.toggled.connect(lambda checked,n=name:self.set_tool(n) if checked else None)
         self.pen_panel=QWidget(); pen_row=QHBoxLayout(self.pen_panel); pen_row.setContentsMargins(0,0,0,0)
-        pen_row.addWidget(QLabel('New anchors'))
-        self.pen_mode=QComboBox(); self.pen_mode.addItems(['Bezier','Polygon'])
-        self.pen_mode.currentTextChanged.connect(lambda mode:setattr(self.view,'pen_mode',mode)); pen_row.addWidget(self.pen_mode)
-        self.pen_commit=QPushButton('Make selection'); self.pen_commit.clicked.connect(self.view.finish_path); pen_row.addWidget(self.pen_commit)
-        self.reedit_path=QPushButton('Edit saved path'); self.reedit_path.clicked.connect(self.load_pen_path); pen_row.addWidget(self.reedit_path)
-        cancel_path=QPushButton('Cancel path'); cancel_path.clicked.connect(self.view.cancel_path); pen_row.addWidget(cancel_path)
+        pen_row.addWidget(QLabel('จุดยึดใหม่'))
+        self.pen_mode=QComboBox(); self.pen_mode.addItem('เส้นโค้ง','Bezier'); self.pen_mode.addItem('เส้นตรง','Polygon')
+        self.pen_mode.currentIndexChanged.connect(lambda _:setattr(self.view,'pen_mode',self.pen_mode.currentData())); pen_row.addWidget(self.pen_mode)
+        self.pen_commit=QPushButton('สร้างพื้นที่เลือก'); self.pen_commit.clicked.connect(self.view.finish_path); pen_row.addWidget(self.pen_commit)
+        self.reedit_path=QPushButton('แก้เส้นทางที่บันทึกไว้'); self.reedit_path.clicked.connect(self.load_pen_path); pen_row.addWidget(self.reedit_path)
+        cancel_path=QPushButton('ยกเลิกเส้นทาง'); cancel_path.clicked.connect(self.view.cancel_path); pen_row.addWidget(cancel_path)
         layout.addWidget(self.pen_panel); self.pen_panel.hide()
         self.handle_panel=QWidget(); handle_row=QHBoxLayout(self.handle_panel); handle_row.setContentsMargins(0,0,0,0)
-        handle_row.addWidget(QLabel('Handle drag'))
-        self.handle_mode=QComboBox(); self.handle_mode.addItems(['Independent','Aligned','Mirrored'])
-        self.handle_mode.currentTextChanged.connect(lambda mode:setattr(self.view,'handle_mode',mode)); handle_row.addWidget(self.handle_mode)
-        hint=QLabel('Alt-drag: one side · Alt-click handle: collapse one side · Alt-drag anchor: smooth'); hint.setWordWrap(True); handle_row.addWidget(hint,1)
+        handle_row.addWidget(QLabel('การลากที่จับ'))
+        self.handle_mode=QComboBox(); self.handle_mode.addItem('อิสระ','Independent'); self.handle_mode.addItem('แนวเดียวกัน','Aligned'); self.handle_mode.addItem('สมมาตร','Mirrored')
+        self.handle_mode.currentIndexChanged.connect(lambda _:setattr(self.view,'handle_mode',self.handle_mode.currentData())); handle_row.addWidget(self.handle_mode)
+        hint=QLabel('Alt+ลาก: ข้างเดียว · Alt+คลิกที่จับ: พับข้างนั้น · Alt+ลากจุดยึด: ทำให้โค้งเรียบ'); hint.setWordWrap(True); handle_row.addWidget(hint,1)
         layout.addWidget(self.handle_panel); self.handle_panel.hide()
         self.tolerance_panel=QWidget(); row=QHBoxLayout(self.tolerance_panel); row.setContentsMargins(0,0,0,0); layout.addWidget(self.tolerance_panel); self.tool_controls={}
-        for title,low,high,value,field in [('Tolerance',0,255,25,'tolerance')]:
+        for title,low,high,value,field in [('ค่าความต่างสี',0,255,25,'tolerance')]:
             row.addWidget(QLabel(title)); spin=NumericControl(low,high,title); spin.setValue(value)
             if field=='tolerance': spin.valueChanged.connect(self.view.set_tolerance)
             else: spin.valueChanged.connect(lambda value:setattr(self.view,'radius',value))
@@ -321,43 +323,43 @@ class MaskDialog(QDialog):
         self.tool_buttons['Select area'].setChecked(True)
         self.paint_panel=QWidget(); paint_layout=QVBoxLayout(self.paint_panel); paint_layout.setContentsMargins(0,0,0,0)
         paint_row=QHBoxLayout(); paint_layout.addLayout(paint_row)
-        self.paint_button=QPushButton('Paint color: #FFFFFF'); self.paint_button.clicked.connect(self.choose_paint_color); paint_row.addWidget(self.paint_button)
-        self.alpha_lock=QCheckBox('Lock transparency'); self.alpha_lock.setChecked(True)
+        self.paint_button=QPushButton('สีที่ระบาย: #FFFFFF'); self.paint_button.clicked.connect(self.choose_paint_color); paint_row.addWidget(self.paint_button)
+        self.alpha_lock=QCheckBox('ล็อกความโปร่งใส'); self.alpha_lock.setChecked(True)
         self.alpha_lock.toggled.connect(lambda value:setattr(self.view,'lock_alpha',value)); paint_row.addWidget(self.alpha_lock)
         self.paint_controls={}
         paint_values=QHBoxLayout(); paint_layout.addLayout(paint_values)
-        for title,lo,hi,value,key in [('Size (diameter px)',1,100,12,'diameter'),('Opacity / strength %',0,100,100,'opacity'),('Hardness %',0,100,80,'hardness')]:
+        for title,lo,hi,value,key in [('ขนาด (เส้นผ่านศูนย์กลาง px)',1,100,12,'diameter'),('ความเข้ม / แรง %',0,100,100,'opacity'),('ความคมของขอบ %',0,100,80,'hardness')]:
             row_p=QVBoxLayout(); paint_values.addLayout(row_p,1); row_p.addWidget(QLabel(title))
             control=NumericControl(lo,hi,title); control.setValue(value)
             control.valueChanged.connect(lambda value,k=key:setattr(self.view,k,value)); row_p.addWidget(control); self.paint_controls[key]=control
         layout.addWidget(self.paint_panel); self.paint_panel.hide()
         selection_row=QHBoxLayout(); layout.addLayout(selection_row)
         self.selection_mode=QComboBox()
-        for name in ('replace','add','subtract','intersect'): self.selection_mode.addItem(name.title(),name)
+        for name,label in (('replace','แทนที่'),('add','เพิ่ม'),('subtract','ลบออก'),('intersect','เฉพาะส่วนที่ซ้อนกัน')): self.selection_mode.addItem(label,name)
         self.selection_mode.currentIndexChanged.connect(lambda _:setattr(self.view,'selection_mode',self.selection_mode.currentData()))
-        selection_row.addWidget(QLabel('Shape selection')); selection_row.addWidget(self.selection_mode)
-        selection_row.addWidget(QLabel('Feather inward (px)'))
-        self.feather=NumericControl(0,30,'Selection feather'); self.feather.valueChanged.connect(self.change_feather)
+        selection_row.addWidget(QLabel('วิธีรวมพื้นที่เลือก')); selection_row.addWidget(self.selection_mode)
+        selection_row.addWidget(QLabel('ไล่ขอบเข้าด้านใน (px)'))
+        self.feather=NumericControl(0,30,'ไล่ขอบพื้นที่เลือก'); self.feather.valueChanged.connect(self.change_feather)
         selection_row.addWidget(self.feather)
-        invert=QPushButton('Invert'); invert.clicked.connect(lambda:self.action(self.session.invert_selection)); selection_row.addWidget(invert)
-        self.show_selection=QCheckBox('Show selection'); self.show_selection.setChecked(True)
+        invert=QPushButton('กลับด้านพื้นที่เลือก'); invert.clicked.connect(lambda:self.action(self.session.invert_selection)); selection_row.addWidget(invert)
+        self.show_selection=QCheckBox('แสดงพื้นที่เลือก'); self.show_selection.setChecked(True)
         self.show_selection.toggled.connect(self.refresh); selection_row.addWidget(self.show_selection)
-        self.animate_selection=QCheckBox('Animate'); self.animate_selection.setChecked(True)
+        self.animate_selection=QCheckBox('เส้นเคลื่อนไหว'); self.animate_selection.setChecked(True)
         self.animate_selection.toggled.connect(self.refresh); selection_row.addWidget(self.animate_selection)
         self.view.paintSampled.connect(self.set_paint_color)
         row=QHBoxLayout(); layout.addLayout(row)
-        self.source_color=QLabel('Source: click a visible pixel in the image'); row.addWidget(self.source_color,1)
-        clear=QPushButton('Clear selection'); clear.clicked.connect(self.clear_selection); row.addWidget(clear)
+        self.source_color=QLabel('สีต้นทาง: คลิกพิกเซลที่มองเห็นในภาพ'); row.addWidget(self.source_color,1)
+        clear=QPushButton('ล้างพื้นที่เลือก'); clear.clicked.connect(self.clear_selection); row.addWidget(clear)
         self.color_action_panel=QWidget(); row=QHBoxLayout(self.color_action_panel); row.setContentsMargins(0,0,0,0); layout.addWidget(self.color_action_panel)
         self.target_color=[255,255,255]
-        self.color_button=QPushButton('Target color: #FFFFFF'); self.color_button.clicked.connect(self.choose_color); row.addWidget(self.color_button)
-        self.transparent_target=QLabel('Target: Transparent (alpha = 0)'); row.addWidget(self.transparent_target); self.transparent_target.hide()
-        self.color_preview=QCheckBox('Preview result'); self.color_preview.toggled.connect(self.refresh); row.addWidget(self.color_preview)
-        self.replace_button=QPushButton('Apply color'); self.replace_button.clicked.connect(lambda:self.action(lambda:self.session.replace_color(self.target_color))); row.addWidget(self.replace_button)
-        self.apply_button=QPushButton('Apply transparency'); self.apply_button.clicked.connect(lambda:self.action(self.session.erase_selection)); row.addWidget(self.apply_button); self.apply_button.hide()
+        self.color_button=QPushButton('สีใหม่: #FFFFFF'); self.color_button.clicked.connect(self.choose_color); row.addWidget(self.color_button)
+        self.transparent_target=QLabel('ผลลัพธ์: โปร่งใส (ความทึบ = 0)'); row.addWidget(self.transparent_target); self.transparent_target.hide()
+        self.color_preview=QCheckBox('ดูตัวอย่างผล'); self.color_preview.toggled.connect(self.refresh); row.addWidget(self.color_preview)
+        self.replace_button=QPushButton('ใช้สีนี้'); self.replace_button.clicked.connect(lambda:self.action(lambda:self.session.replace_color(self.target_color))); row.addWidget(self.replace_button)
+        self.apply_button=QPushButton('ทำให้โปร่งใส'); self.apply_button.clicked.connect(lambda:self.action(self.session.erase_selection)); row.addWidget(self.apply_button); self.apply_button.hide()
         row=QHBoxLayout(); layout.addLayout(row)
-        for title,callback in [('Undo',lambda:self.history()),('Redo',lambda:self.history(True)),
-                               ('Fit',self.view.fit_image),('100%',lambda:self.view.set_zoom(1))]:
+        for title,callback in [('เลิกทำ',lambda:self.history()),('ทำซ้ำ',lambda:self.history(True)),
+                               ('พอดีจอ',self.view.fit_image),('100%',lambda:self.view.set_zoom(1))]:
             b=QPushButton(title); b.clicked.connect(callback); row.addWidget(b)
         colors=QComboBox(); colors.addItems(PROOF_COLORS); colors.currentTextChanged.connect(self.color); row.addWidget(colors)
         row.addStretch(); self.zoom=QLabel(); row.addWidget(self.zoom)
@@ -365,28 +367,28 @@ class MaskDialog(QDialog):
         layout.addWidget(self.view,1)
         self.note=QLabel(); layout.addWidget(self.note)
         self.click_note=QLabel(); self.click_note.setWordWrap(True); layout.addWidget(self.click_note)
-        layout.addWidget(QLabel('Lasso: drag · Polygon: click, Enter/double-click to finish, Esc to cancel · Ctrl+wheel: zoom · Ctrl+Z/Y: undo/redo'))
-        warning=QLabel('Restore brush restores transparency only; Undo restores color edits. Saving regenerates the paired Cut artwork and resets review. Reprocess from sheet does not replay manual edits.'); warning.setWordWrap(True); layout.addWidget(warning)
+        layout.addWidget(wrapped_label('บ่วงบาศ: ลาก · หลายเหลี่ยม: คลิกทีละจุด กด Enter หรือดับเบิลคลิกเพื่อจบ Esc เพื่อยกเลิก · Ctrl+ล้อเมาส์: ซูม · Ctrl+Z/Y: เลิกทำ/ทำซ้ำ'))
+        warning=QLabel('แปรงคืนค่าคืนเฉพาะความโปร่งใส ถ้าจะคืนสีให้ใช้เลิกทำ การบันทึกจะสร้างภาพตัดตามรูปที่คู่กันใหม่และรีเซ็ตสถานะการตรวจ การประมวลผลใหม่จากชีตจะไม่นำงานแก้ด้วยมือกลับมาใส่ แปรงขอบนุ่มอาจต้องลากซ้ำจึงคืนค่าได้ครบ'); warning.setWordWrap(True); layout.addWidget(warning)
         row=QHBoxLayout(); layout.addLayout(row)
-        self.save_button=QPushButton('Save new revision'); self.save_button.clicked.connect(self.save); row.addWidget(self.save_button)
-        self.save_state_button=QPushButton('Save path / mask revision'); self.save_state_button.clicked.connect(lambda:self.save(include_draft=True)); row.addWidget(self.save_state_button)
-        cancel=QPushButton('Cancel'); cancel.clicked.connect(self.reject); row.addWidget(cancel)
+        self.save_button=QPushButton('บันทึกเป็นฉบับใหม่'); self.save_button.clicked.connect(self.save); row.addWidget(self.save_button)
+        self.save_state_button=QPushButton('บันทึกพร้อมเส้นทาง / พื้นที่เลือก'); self.save_state_button.clicked.connect(lambda:self.save(include_draft=True)); row.addWidget(self.save_state_button)
+        cancel=QPushButton('ยกเลิก'); cancel.clicked.connect(self.reject); row.addWidget(cancel)
         self.view.touched.connect(self.refresh)
         QShortcut(QKeySequence('Ctrl+D'),self,activated=self.clear_selection)
         QShortcut(QKeySequence('Ctrl+Shift+I'),self,activated=lambda:self.action(self.session.invert_selection))
         QShortcut(QKeySequence('Ctrl+Z'),self,activated=lambda:self.history())
         QShortcut(QKeySequence('Ctrl+Y'),self,activated=lambda:self.history(True))
-        self.operation.currentTextChanged.connect(self.change_operation)
+        self.operation.currentIndexChanged.connect(lambda _:self.change_operation(self.operation.currentData()))
         self.scope.currentIndexChanged.connect(self.change_scope)
         self.refresh(); QTimer.singleShot(0,self.view.fit_image)
 
     def load_pen_path(self):
         if not self.session.pen_nodes: return
-        if self.view.pen_nodes and QMessageBox.question(self,'Replace draft?',
-                'Replace the unfinished path with the stored path?',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes: return
+        if self.view.pen_nodes and QMessageBox.question(self,'แทนที่เส้นทางที่ยังไม่เสร็จ?',
+                'แทนที่เส้นทางที่ยังไม่เสร็จด้วยเส้นทางที่บันทึกไว้หรือไม่?',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes: return
         self.tool_buttons['Pen'].setChecked(True)
         self.view.pen_checkpoint(); self.view.pen_nodes=copy.deepcopy(self.session.pen_nodes)
-        self.view.feedback='Stored path loaded for editing. Make selection applies current selection mode; pixels remain unchanged.'
+        self.view.feedback='โหลดเส้นทางที่บันทึกไว้มาแก้แล้ว กด สร้างพื้นที่เลือก เพื่อใช้ตามวิธีรวมพื้นที่ที่ตั้งไว้ พิกเซลยังไม่เปลี่ยน'
         self.refresh(); self.view.viewport().update()
 
     def has_unsaved_edits(self):
@@ -401,7 +403,7 @@ class MaskDialog(QDialog):
         self.view.stroke=None; self.view.last=None; self.view.cancel_path()
         self.color_preview.setChecked(False)
         callback(); self.view.seed=None
-        self.view.feedback='Action completed. Select another area or save the revision.'
+        self.view.feedback='ทำเสร็จแล้ว เลือกพื้นที่อื่นต่อ หรือบันทึกฉบับใหม่'
         self.refresh()
 
     def set_tool(self,name):
@@ -423,24 +425,24 @@ class MaskDialog(QDialog):
             self.paint_button.setEnabled(name in ('Paint','Pick paint color')); self.alpha_lock.setEnabled(name=='Paint')
             if name in ('Paint','Pick paint color','Erase','Restore','Lasso','Polygon','Pen'): self.color_preview.setChecked(False)
             self.view.feedback={
-                'Paint':'Drag to paint. The active selection limits the stroke; disable Lock transparency to paint empty pixels.',
-                'Erase':'Drag to reduce alpha. Strength controls how much is erased; low Hardness gives a soft edge.',
-                'Restore':'Drag to restore original alpha within the selection. Original RGB is not restored.',
-                'Pen':'Polygon: click corners. Bezier: drag curves. Drag old anchors/handles to edit; Alt-click anchor: corner. Enter or Ctrl-click first point: select. Delete: selected point; Backspace: last. Ctrl+Z/Y: draft history; Esc: cancel.',
-                'Lasso':'Drag an outline and release to close it. Choose Add or Subtract to refine the selection.',
-                'Polygon':'Click vertices. Enter or double-click closes the selection; Escape cancels the unfinished path.',
-                'Pick paint color':'Click a visible image pixel to sample paint color. The proof background cannot be sampled.'
+                'Paint':'ลากเพื่อระบาย ถ้ามีพื้นที่เลือก จะระบายได้เฉพาะในพื้นที่นั้น ปิด ล็อกความโปร่งใส เพื่อระบายลงพิกเซลว่าง',
+                'Erase':'ลากเพื่อลดความทึบ ค่าความแรงกำหนดว่าจะลบมากแค่ไหน ความคมต่ำจะได้ขอบนุ่ม',
+                'Restore':'ลากเพื่อคืนความทึบเดิมภายในพื้นที่เลือก ไม่คืนสีเดิม แปรงขอบนุ่มอาจต้องลากซ้ำ',
+                'Pen':'เส้นตรง: คลิกที่มุม · เส้นโค้ง: ลากเพื่อดัดโค้ง · ลากจุดยึดหรือที่จับเดิมเพื่อแก้ · Alt+คลิกจุดยึด: ทำเป็นมุม · Enter หรือ Ctrl+คลิกจุดแรก: สร้างพื้นที่เลือก · Delete: ลบจุดที่เลือก · Backspace: ลบจุดล่าสุด · Ctrl+Z/Y: เลิกทำ/ทำซ้ำเส้นทาง · Esc: ยกเลิก',
+                'Lasso':'ลากรอบพื้นที่แล้วปล่อยเพื่อปิดเส้น เลือก เพิ่ม หรือ ลบออก เพื่อปรับพื้นที่เลือก',
+                'Polygon':'คลิกทีละมุม กด Enter หรือดับเบิลคลิกเพื่อปิดพื้นที่ กด Esc เพื่อยกเลิกเส้นที่ยังไม่เสร็จ',
+                'Pick paint color':'คลิกพิกเซลที่มองเห็นในภาพเพื่อดูดสีมาระบาย ดูดสีจากพื้นหลังสำหรับตรวจไม่ได้'
             }.get(name,self.view.feedback)
             self.refresh()
         self.view.viewport().update()
 
     def set_paint_color(self,color):
         self.view.paint_color=color
-        self.paint_button.setText('Paint color: '+QColor(*color).name().upper())
+        self.paint_button.setText('สีที่ระบาย: '+QColor(*color).name().upper())
         self.tool_buttons['Paint'].setChecked(True)
 
     def choose_paint_color(self):
-        color=QColorDialog.getColor(QColor(*self.view.paint_color),self,'Paint color')
+        color=QColorDialog.getColor(QColor(*self.view.paint_color),self,'สีที่ระบาย')
         if color.isValid(): self.set_paint_color([color.red(),color.green(),color.blue()])
 
     def change_feather(self,value):
@@ -449,10 +451,10 @@ class MaskDialog(QDialog):
     def clear_selection(self):
         self.view.cancel_path()
         self.session.clear_selection(); self.view.seed=None
-        self.view.feedback='Selection cleared. Click a visible sticker pixel.'; self.refresh()
+        self.view.feedback='ล้างพื้นที่เลือกแล้ว คลิกพิกเซลที่มองเห็นบนสติกเกอร์'; self.refresh()
 
     def change_operation(self,name):
-        remove=name=='Remove background'
+        remove=name=='remove'
         self.color_button.setVisible(not remove); self.replace_button.setVisible(not remove)
         self.transparent_target.setVisible(remove); self.apply_button.setVisible(remove)
         self.tool_buttons['Select area'].setChecked(True)
@@ -465,10 +467,10 @@ class MaskDialog(QDialog):
     def color(self,name): self.view.background=PROOF_COLORS[name]; self.view.viewport().update()
 
     def choose_color(self):
-        color=QColorDialog.getColor(QColor(*self.target_color),self,'Replacement color')
+        color=QColorDialog.getColor(QColor(*self.target_color),self,'สีใหม่')
         if color.isValid():
             self.target_color=[color.red(),color.green(),color.blue()]
-            self.color_button.setText('Target color: '+color.name().upper())
+            self.color_button.setText('สีใหม่: '+color.name().upper())
             self.color_preview.setChecked(True); self.refresh()
 
     def refresh(self):
@@ -477,7 +479,7 @@ class MaskDialog(QDialog):
         self.feather.blockSignals(True); self.feather.setValue(self.session.feather); self.feather.blockSignals(False)
         weight=self.session.selection_weights() if selection.any() else np.zeros(selection.shape,np.float32)
         if self.color_preview.isChecked():
-            if self.operation.currentText()=='Remove background': rgba[...,3]=np.rint(rgba[...,3]*(1-weight)).astype(np.uint8)
+            if self.operation.currentData()=='remove': rgba[...,3]=np.rint(rgba[...,3]*(1-weight)).astype(np.uint8)
             else: rgba[...,:3]=np.rint(rgba[...,:3]*(1-weight[...,None])+np.asarray(self.target_color)*weight[...,None]).astype(np.uint8)
         self.view.set_selection_outline(selection,self.show_selection.isChecked() and not self.color_preview.isChecked(),self.animate_selection.isChecked())
         self.view.image_item.setPixmap(pixmap(rgba))
@@ -486,32 +488,32 @@ class MaskDialog(QDialog):
         self.reedit_path.setEnabled(bool(self.session.pen_nodes))
         self.save_state_button.setEnabled(self.has_unsaved_edits())
         self.save_button.setEnabled(self.session.dirty and not (self.color_preview.isChecked() and selection.any()))
-        self.note.setText(f'{int(selection.sum())} pixels selected · '+('Restricted to selection · ' if self.session.selection_active or selection.any() else 'Whole image · ')+('Unsaved edits / selection / path' if self.has_unsaved_edits() else 'No changes'))
+        self.note.setText(f'เลือกแล้ว {int(selection.sum())} พิกเซล · '+('จำกัดเฉพาะพื้นที่เลือก · ' if self.session.selection_active or selection.any() else 'ทั้งภาพ · ')+('มีงานแก้ / พื้นที่เลือก / เส้นทางที่ยังไม่บันทึก' if self.has_unsaved_edits() else 'ยังไม่มีการเปลี่ยนแปลง'))
         self.click_note.setText(self.view.feedback)
         seed=self.view.seed
         if seed is not None and selection.any():
             x,y=seed; rgb=self.session.rgb[y,x]; code='#'+''.join(f'{int(v):02X}' for v in rgb)
-            self.source_color.setText('Source color: '+code)
+            self.source_color.setText('สีต้นทาง: '+code)
             ink='#000000' if int(rgb.sum())>380 else '#FFFFFF'
             self.source_color.setStyleSheet(f'background:{code};color:{ink};padding:6px;border:1px solid #808080;')
         else:
-            self.source_color.setText('Source: click a visible pixel in the image'); self.source_color.setStyleSheet('')
+            self.source_color.setText('สีต้นทาง: คลิกพิกเซลที่มองเห็นในภาพ'); self.source_color.setStyleSheet('')
 
     def save(self,checked=False,include_draft=False):
         if self.view.pen_nodes and not include_draft:
-            QMessageBox.information(self,'Unfinished path','Make selection or Cancel path before saving.'); return
+            QMessageBox.information(self,'เส้นทางยังไม่เสร็จ','กด สร้างพื้นที่เลือก หรือ ยกเลิกเส้นทาง ก่อนบันทึก'); return
         if self.session.selection.any() and self.color_preview.isChecked():
-            QMessageBox.information(self,'Pending selection','Apply or clear the selection before saving.'); return
+            QMessageBox.information(self,'ยังมีพื้นที่เลือกค้าง','กดใช้หรือล้างพื้นที่เลือกก่อนบันทึก'); return
         try:
             if include_draft and self.view.pen_nodes: self.session.remember_path(self.view.pen_nodes)
             self.output=self.session.save()
-        except (ValueError,OSError) as exc: QMessageBox.warning(self,'Cannot save',str(exc)); return
+        except (ValueError,OSError) as exc: QMessageBox.warning(self,'บันทึกไม่ได้',thai_message(str(exc))); return
         self.accept()
 
     def navigate(self,direction,save_first=False):
         if self.has_unsaved_edits():
-            choice=QMessageBox.Save if save_first else QMessageBox.question(self,'Unsaved edits',
-                'Save edits before moving to another sticker?',QMessageBox.Save|QMessageBox.Discard|QMessageBox.Cancel)
+            choice=QMessageBox.Save if save_first else QMessageBox.question(self,'มีงานแก้ที่ยังไม่บันทึก',
+                'บันทึกงานแก้ก่อนไปสติกเกอร์อื่นหรือไม่?',QMessageBox.Save|QMessageBox.Discard|QMessageBox.Cancel)
             if choice==QMessageBox.Cancel: return
             if choice==QMessageBox.Save:
                 self.save(include_draft=True)
@@ -519,6 +521,6 @@ class MaskDialog(QDialog):
         self.navigation=direction; self.accept()
 
     def reject(self):
-        if self.has_unsaved_edits() and QMessageBox.question(self,'Discard edits?','Close without saving pixel edits, selection and Pen path?',
+        if self.has_unsaved_edits() and QMessageBox.question(self,'ทิ้งงานแก้?','ปิดโดยไม่บันทึกงานแก้ พื้นที่เลือก และเส้นทางปากกาหรือไม่?',
             QMessageBox.Discard|QMessageBox.Cancel,QMessageBox.Cancel)!=QMessageBox.Discard: return
         super().reject()

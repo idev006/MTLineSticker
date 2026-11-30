@@ -61,7 +61,7 @@ def test_polygon_edit_handles_history_and_pan(tmp_path,zoom):
     app=QApplication.instance() or QApplication([])
     path,_=sample(tmp_path);d=MaskDialog(str(path));d.show();app.processEvents()
     d.view.set_zoom(zoom);d.view.centerOn(80,80);app.processEvents()
-    d.tool_buttons['Pen'].setChecked(True);d.pen_mode.setCurrentText('Polygon');vp=d.view.viewport()
+    d.tool_buttons['Pen'].setChecked(True);d.pen_mode.setCurrentIndex(d.pen_mode.findData('Polygon'));vp=d.view.viewport()
     def pos(x,y):return d.view.mapFromScene(QPointF(x+.5,y+.5))
     def drag(a,b):
         QTest.mousePress(vp,Qt.LeftButton,Qt.NoModifier,pos(*a));QTest.mouseMove(vp,pos(*b));QTest.mouseRelease(vp,Qt.LeftButton,Qt.NoModifier,pos(*b))
@@ -76,7 +76,7 @@ def test_polygon_edit_handles_history_and_pan(tmp_path,zoom):
     d.history();assert len(d.view.pen_nodes)==4
     d.pen_commit.click();assert d.session.selection[70,70] and not d.session.dirty
     d.history();assert not d.session.selection_active
-    d.pen_mode.setCurrentText('Bezier');drag((50,50),(70,30))
+    d.pen_mode.setCurrentIndex(d.pen_mode.findData('Bezier'));drag((50,50),(70,30))
     incoming=d.view.pen_nodes[0][1];drag((70,30),(80,30))
     assert d.view.pen_nodes[0][1]==incoming and d.view.pen_nodes[0][2]==(80,30)
     QTest.mouseClick(vp,Qt.LeftButton,Qt.AltModifier,pos(50,50));assert len(set(d.view.pen_nodes[0]))==1

@@ -5,6 +5,7 @@ from PySide6.QtGui import QPixmap, QColor, QPainter, QShortcut, QKeySequence
 from PySide6.QtWidgets import (QDialog, QGraphicsView, QGraphicsScene, QVBoxLayout,
     QHBoxLayout, QPushButton, QLabel, QComboBox, QColorDialog, QCheckBox)
 from .proof_colors import PROOF_COLORS, DEFAULT_PROOF_COLOR
+from .window_fit import fit_to_screen
 
 
 class InspectionView(QGraphicsView):
@@ -73,33 +74,33 @@ class InspectionView(QGraphicsView):
 class InspectionDialog(QDialog):
     def __init__(self,path,background=DEFAULT_PROOF_COLOR,parent=None):
         super().__init__(parent)
-        self.setWindowTitle(Path(path).name+' — inspect sticker')
-        self.resize(920,760)
+        self.setWindowTitle(Path(path).name+' — ดูสติกเกอร์')
+        fit_to_screen(self,920,760)
         picture=QPixmap(path)
         self.view=InspectionView(picture,background)
         layout=QVBoxLayout(self); toolbar=QHBoxLayout(); layout.addLayout(toolbar)
         for title,callback in [('−',lambda:self.view.zoom_by(1/1.2)),('+',lambda:self.view.zoom_by(1.2)),
-                               ('Fit',self.view.fit_image),('100%',lambda:self.view.set_zoom(1.0))]:
+                               ('พอดีจอ',self.view.fit_image),('100%',lambda:self.view.set_zoom(1.0))]:
             b=QPushButton(title); b.clicked.connect(callback); toolbar.addWidget(b)
         self.percent=QLabel(); toolbar.addWidget(self.percent)
         self.view.zoomChanged.connect(lambda factor:self.percent.setText(f'{factor*100:.0f}%'))
         toolbar.addStretch()
-        self.colors=QComboBox(); self.colors.addItems([*PROOF_COLORS,'Custom…'])
-        initial=next((name for name,value in PROOF_COLORS.items() if value==background),'Custom…')
+        self.colors=QComboBox(); self.colors.addItems([*PROOF_COLORS,'กำหนดเอง…'])
+        initial=next((name for name,value in PROOF_COLORS.items() if value==background),'กำหนดเอง…')
         self.colors.setCurrentText(initial); self.colors.currentTextChanged.connect(self.change_color)
-        toolbar.addWidget(QLabel('Background')); toolbar.addWidget(self.colors)
-        self.smooth=QCheckBox('Smooth display'); self.smooth.toggled.connect(self.set_smooth); toolbar.addWidget(self.smooth)
+        toolbar.addWidget(QLabel('พื้นหลัง')); toolbar.addWidget(self.colors)
+        self.smooth=QCheckBox('แสดงผลแบบนุ่ม'); self.smooth.toggled.connect(self.set_smooth); toolbar.addWidget(self.smooth)
         layout.addWidget(self.view,1)
-        layout.addWidget(QLabel(f'{picture.width()} × {picture.height()} px · Ctrl + wheel: zoom · Drag: pan · '
-                               'Ctrl+0: Fit · Ctrl+1: 100% · Esc: close'))
-        layout.addWidget(QLabel('Read-only proofing. Background and display smoothing do not change the PNG.'))
+        layout.addWidget(QLabel(f'{picture.width()} × {picture.height()} px · Ctrl+ล้อเมาส์: ซูม · ลาก: เลื่อนภาพ · '
+                               'Ctrl+0: พอดีจอ · Ctrl+1: 100% · Esc: ปิด'))
+        layout.addWidget(QLabel('ดูได้อย่างเดียว พื้นหลังและการแสดงผลแบบนุ่มไม่เปลี่ยนไฟล์ PNG'))
         QShortcut(QKeySequence('Ctrl+0'),self,activated=self.view.fit_image)
         QShortcut(QKeySequence('Ctrl+1'),self,activated=lambda:self.view.set_zoom(1.0))
         QTimer.singleShot(0,self.view.fit_image)
 
     def change_color(self,text):
-        if text=='Custom…':
-            color=QColorDialog.getColor(QColor(DEFAULT_PROOF_COLOR),self,'Proof background')
+        if text=='กำหนดเอง…':
+            color=QColorDialog.getColor(QColor(DEFAULT_PROOF_COLOR),self,'พื้นหลังสำหรับตรวจ')
             if not color.isValid(): return
             self.view.background=color.name()
         else: self.view.background=PROOF_COLORS[text]

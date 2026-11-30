@@ -14,8 +14,8 @@ def add_risk_overlay(view, report, origin=(0, 0)):
 
 def risk_summary(report):
     if report['status']=='indeterminate_no_alpha':
-        return 'Crop risk: unknown (source has no alpha channel). Inspect source manually.'
-    return (f"Crop edge: {report['edge_pixels']} opaque pixels; "
-            f"{report['continuing_pixels']} continue immediately outside the crop. "
-            'Magenta marks source pixels, not proven damage. Frame ink can trigger this. '
-            'No signal does not rule out clipped or translucent artwork.')
+        return 'ความเสี่ยงที่ขอบครอป: ไม่ทราบ (ต้นฉบับไม่มีช่องความโปร่งใส) ให้ตรวจต้นฉบับเอง'
+    return (f"ขอบครอป: พิกเซลทึบ {report['edge_pixels']} จุด "
+            f"ต่อเนื่องออกไปนอกครอปทันที {report['continuing_pixels']} จุด "
+            'สีบานเย็นแสดงพิกเซลต้นฉบับ ไม่ได้ยืนยันว่าตัวงานเสียหาย หมึกกรอบก็ทำให้ขึ้นได้ '
+            'ถ้าไม่ขึ้น ก็ยังไม่แน่ว่าตัวงานไม่ถูกตัดหรือไม่มีส่วนโปร่งแสงหาย')

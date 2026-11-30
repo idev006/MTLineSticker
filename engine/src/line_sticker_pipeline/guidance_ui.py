@@ -5,6 +5,8 @@ from PySide6.QtWidgets import (QDialog, QLabel, QVBoxLayout, QHBoxLayout, QCombo
     QPushButton, QSpinBox, QDialogButtonBox, QMessageBox)
 from .guidance_service import GuidanceSession
 from .proof_colors import PROOF_COLORS, DEFAULT_PROOF_COLOR
+from .thai_ui import thai_message
+from .window_fit import fit_to_screen
 
 
 def pixmap(array):
@@ -90,29 +92,29 @@ class BackgroundDialog(QDialog):
         self.session=GuidanceSession(source,config)
         self.worker=None
         self.locked_target=False
-        self.setWindowTitle(f'Background picker — {self.session.source.name}')
-        self.resize(1000,650)
+        self.setWindowTitle(f'เลือกพื้นหลัง — {self.session.source.name}')
+        fit_to_screen(self,1000,650)
         layout=QVBoxLayout(self)
-        layout.addWidget(QLabel(f'Sheet: {self.session.source}\n'
-                               'Click background to sample. Click inside a trapped background area to remove it.\n'
-                               'Protect preserves marked pixels during cleanup. It cannot restore areas outside the crop.'))
+        layout.addWidget(QLabel(f'ชีต: {self.session.source}\n'
+                               'คลิกพื้นหลังเพื่อเก็บตัวอย่างสี คลิกในพื้นหลังที่ถูกล้อมไว้เพื่อลบออก\n'
+                               'ป้องกัน: เก็บพิกเซลที่ทำเครื่องหมายไว้ระหว่างการล้าง แต่คืนส่วนที่อยู่นอกครอปไม่ได้'))
         row=QHBoxLayout()
         self.frame=QComboBox()
-        self.frame.addItems([f'Sticker {i+1}' for i in range(len(self.session.crops))])
-        self.kind=QComboBox(); self.kind.addItems(['Background','Protect'])
-        self.scope=QComboBox(); self.scope.addItems(['frame','sheet','batch'])
-        self.scope.setToolTip('Frame is safest. Sheet/batch color hints affect other stickers too.')
+        self.frame.addItems([f'สติกเกอร์ {i+1}' for i in range(len(self.session.crops))])
+        self.kind=QComboBox(); self.kind.addItem('พื้นหลัง','background'); self.kind.addItem('ป้องกัน','protect')
+        self.scope=QComboBox(); self.scope.addItem('เฉพาะดวงนี้','frame'); self.scope.addItem('ทั้งชีต','sheet'); self.scope.addItem('ทุกชีต','batch')
+        self.scope.setToolTip('เฉพาะดวงนี้ปลอดภัยที่สุด ถ้าเลือกทั้งชีตหรือทุกชีต ตัวอย่างสีจะมีผลกับสติกเกอร์อื่นด้วย')
         self.radius=QSpinBox(); self.radius.setRange(0,30); self.radius.setValue(2)
         self.tolerance=QSpinBox(); self.tolerance.setRange(0,2147483647); self.tolerance.setValue(config.bg_tolerance)
-        for label,widget in [('Frame',self.frame),('Tool',self.kind),('Scope',self.scope),('Radius',self.radius),('Shared tolerance',self.tolerance)]:
+        for label,widget in [('ดวง',self.frame),('เครื่องมือ',self.kind),('ขอบเขต',self.scope),('รัศมี',self.radius),('ค่าความต่างสีร่วม',self.tolerance)]:
             row.addWidget(QLabel(label)); row.addWidget(widget)
         layout.addLayout(row)
         views=QHBoxLayout(); self.original=ImageCanvas(); self.result=ImageCanvas()
         views.addWidget(self.original); views.addWidget(self.result); layout.addLayout(views,1)
         self.info=QLabel(); layout.addWidget(self.info)
         controls=QHBoxLayout()
-        self.undo=QPushButton('Undo last mark'); self.clear=QPushButton('Clear this frame')
-        self.preview=QPushButton('Update preview'); self.bg=QComboBox(); self.bg.addItems(list(PROOF_COLORS))
+        self.undo=QPushButton('เลิกทำจุดล่าสุด'); self.clear=QPushButton('ล้างจุดของดวงนี้')
+        self.preview=QPushButton('อัปเดตตัวอย่าง'); self.bg=QComboBox(); self.bg.addItems(list(PROOF_COLORS))
         for w in (self.undo,self.clear,self.preview,self.bg): controls.addWidget(w)
         layout.addLayout(controls)
         self.buttons=QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
@@ -128,7 +130,7 @@ class BackgroundDialog(QDialog):
 
     def changed(self):
         self.session.config.bg_tolerance=self.tolerance.value()
-        self.info.setText('Preview is stale — click Update preview before Apply.')
+        self.info.setText('ตัวอย่างยังไม่อัปเดต กด อัปเดตตัวอย่าง ก่อนกดตกลง')
 
     def show_frame(self):
         frame=self.frame.currentIndex()+1
@@ -141,10 +143,10 @@ class BackgroundDialog(QDialog):
 
     def pick(self,x,y):
         try:
-            p=self.session.add(self.frame.currentIndex()+1,x,y,self.scope.currentText(),self.kind.currentText().lower(),self.radius.value())
+            p=self.session.add(self.frame.currentIndex()+1,x,y,self.scope.currentData(),self.kind.currentData(),self.radius.value())
             self.show_frame()
-            self.info.setText(f"{p['kind']} RGB {p['rgb']} at ({p['x']}, {p['y']}); preview stale")
-        except ValueError as exc: QMessageBox.warning(self,'Sample',str(exc))
+            self.info.setText(f"{'ป้องกัน' if p['kind']=='protect' else 'พื้นหลัง'} RGB {p['rgb']} ที่ ({p['x']}, {p['y']}) · ตัวอย่างยังไม่อัปเดต")
+        except ValueError as exc: QMessageBox.warning(self,'เก็บตัวอย่างสี',thai_message(str(exc)))
 
     def undo_mark(self): self.session.undo(); self.show_frame()
     def clear_marks(self): self.session.clear(self.frame.currentIndex()+1); self.show_frame()
@@ -163,7 +165,7 @@ class BackgroundDialog(QDialog):
 
     def preview_ready(self,array):
         self.result.set_image(array)
-        self.info.setText('Preview updated. Inspect edges, text and decorations before Apply.')
+        self.info.setText('อัปเดตตัวอย่างแล้ว ตรวจขอบ ตัวอักษร และของตกแต่งก่อนกดตกลง')
 
     def set_busy(self,busy):
         for widget in (self.original,self.frame,self.kind,self.scope,self.radius,self.tolerance,self.undo,self.clear,self.preview,self.buttons):

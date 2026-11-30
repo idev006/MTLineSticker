@@ -77,7 +77,7 @@ def test_preflight_and_cleanup_viewport(tmp_path):
     app=QApplication.instance() or QApplication([])
     project,jid=setup_project(tmp_path)
     dialog=PreflightDialog(project,jid); dialog.show(); app.processEvents()
-    dialog.expected.setValue(3); assert 'blocked' in dialog.note.text()
+    dialog.expected.setValue(3); assert 'ประมวลผลชีตนี้ไม่ได้' in dialog.note.text()
     x,y,w,h=dialog.report['frames'][0]['frame']
     point=dialog.view.mapFromScene(QPointF(x+w/2,y+h/2))
     QTest.mouseDClick(dialog.view.viewport(),Qt.LeftButton,pos=point); app.processEvents()
@@ -106,10 +106,10 @@ def test_preflight_marks_inferred_frame_for_review(monkeypatch):
         'warnings':['Sticker 1: frame reconstructed from neighboring grid evidence; inspect before processing.'],
         'frames':[{'number':1,'frame':(10,10,100,100),'crop':(12,12,96,96),
                    'inferred':True,'crop_risk':None}]}
-    monkeypatch.setattr(workflow_ui,'inspect_sheet',lambda project,jid:(image,report))
+    monkeypatch.setattr(workflow_ui,'inspect_sheet',lambda project,jid,**_:(image,report))
     project=SimpleNamespace(job=lambda jid:SimpleNamespace(expected_count=1))
     dialog=PreflightDialog(project,'job')
-    assert 'reconstructed from neighboring grid evidence' in dialog.note.text()
+    assert 'กรอบสร้างจากตำแหน่งข้างเคียง' in dialog.note.text()
     rects=[item for item in dialog.view.scene().items() if isinstance(item,QGraphicsRectItem)]
     assert any(item.pen().style()==Qt.DashLine and item.pen().color().name()=='#cc00ff' for item in rects)
     dialog.close(); app.processEvents()
@@ -137,8 +137,8 @@ def test_unframed_preflight_shows_candidate_masks_and_blocks_count_mismatch(tmp_
     assert dialog.view.show_masks
     assert isinstance(dialog.mask_toggle,QCheckBox) and dialog.mask_toggle.isChecked()
     dialog.expected.setValue(3)
-    assert 'processing will be blocked' in dialog.note.text()
-    assert 'ambiguous pixels' in dialog.note.text()
+    assert 'ประมวลผลชีตนี้ไม่ได้' in dialog.note.text()
+    assert 'พิกเซลที่ไม่แน่ใจ' in dialog.note.text()
     dialog.mask_toggle.setChecked(False); assert not dialog.view.show_masks
     dialog.close(); app.processEvents()
 
@@ -182,7 +182,7 @@ def test_manual_warning_history_and_old_project(tmp_path,monkeypatch):
     assert project.is_manual(job,1) and job.history[0]['output']==old
     w=BatchWindow(); w.project=project; messages=[]
     monkeypatch.setattr(QMessageBox,'question',lambda *args:messages.append(args[2]) or QMessageBox.No)
-    assert not w.confirm_reprocess([job],1) and 'does not replay' in messages[0]
+    assert not w.confirm_reprocess([job],1) and 'ไม่นำงานแก้ด้วยมือกลับมาใส่' in messages[0]
     result=reprocess_sticker(project,jid,1,tmp_path/'out'); project.apply_sticker(jid,1,result)
     assert not project.is_manual(job,1) and job.history[-1]['manual']
     assert job.history[-1]['output']==edited and Path(job.history[-1]['cut_output']).is_file()

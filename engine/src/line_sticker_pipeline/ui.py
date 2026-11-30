@@ -320,6 +320,8 @@ def main():
     configure_locale()
     from .batch_ui import BatchWindow
     app=QApplication(sys.argv); app.setApplicationName(APP_NAME); app.setOrganizationName(ORG_NAME)
+    from .thai_ui import install_qt_thai
+    install_qt_thai(app)
     win=BatchWindow(); win.show()
     if '--smoke-test' in sys.argv:
         from PySide6.QtCore import QTimer

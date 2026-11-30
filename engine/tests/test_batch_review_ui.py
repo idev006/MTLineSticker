@@ -35,8 +35,8 @@ def test_analysis_summary_displays_advisory_usage_and_trigger_without_secrets():
         'status':'advisory','mode':'auto','trigger_reasons':['ambiguous_pixels_at_least_500'],
         'response':'Count looks correct','model':'vendor/model','latency_seconds':1.25,
         'usage':{'total_tokens':25,'cost':0.0002},'api_key':'must-not-appear'}})
-    assert 'Analysis: unframed · ok' in text
-    assert 'ambiguous_pixels_at_least_500' in text and '25 tokens' in text
+    assert 'การวิเคราะห์: unframed · ok' in text
+    assert 'ambiguous_pixels_at_least_500' in text and '25 โทเคน' in text
     assert '0.0002' in text and 'Count looks correct' in text and 'vendor/model' in text
     assert 'must-not-appear' not in text
 
@@ -48,12 +48,12 @@ def test_failed_result_note_explains_local_block_before_ai_advice():
             'expected_count':8,'reason':'Expected 8 stickers; detected 7',
             'ai_review':{'status':'advisory','mode':'on','response':'{"count": 8}'}})
     note=result_note_text(job)
-    assert 'Failure: unframed analysis blocked (Expected 8 stickers; detected 7)' in note
-    assert 'Analysis: unframed · review_required' in note
-    assert 'Detected: 7 sticker regions · expected: 8' in note
+    assert 'สาเหตุที่ล้มเหลว: การวิเคราะห์แบบไม่มีกรอบหยุดไว้ (คาดไว้ 8 ดวง แต่ตรวจพบ 7 ดวง)' in note
+    assert 'การวิเคราะห์: unframed · review_required' in note
+    assert 'ตรวจพบ: 7 บริเวณสติกเกอร์ · ที่คาดไว้: 8' in note
     assert note.count('OpenRouter advisory:') == 0
-    assert note.count('Advisory only') == 1
-    assert 'No files were exported. Use Inspect sheet / expected count before retrying.' in note
+    assert note.count('คำแนะนำเท่านั้น') == 1
+    assert 'ไม่ได้สร้างไฟล์ใด ให้กด ตรวจชีต / จำนวนที่คาดไว้ ก่อนลองใหม่' in note
 
 
 def test_results_can_collapse_and_expand_system_details(tmp_path):
@@ -72,19 +72,19 @@ def test_results_can_collapse_and_expand_system_details(tmp_path):
         window.tabs.setCurrentIndex(1)
         window.show(); app.processEvents()
 
-        assert 'COMPLETED' in window.result_note.text()
+        assert 'เสร็จแล้ว' in window.result_note.text()
         assert 'Long advisory text' not in window.result_note.text()
         assert window.system_details.isHidden()
-        assert window.system_details_toggle.text()=='Show system details'
+        assert window.system_details_toggle.text()=='แสดงรายละเอียดระบบ'
 
         window.system_details_toggle.click(); app.processEvents()
         assert window.system_details.isVisible()
         assert 'Long advisory text' in window.system_details.toPlainText()
-        assert window.system_details_toggle.text()=='Hide system details'
+        assert window.system_details_toggle.text()=='ซ่อนรายละเอียดระบบ'
 
         window.system_details_toggle.click(); app.processEvents()
         assert window.system_details.isHidden()
-        assert window.system_details_toggle.text()=='Show system details'
+        assert window.system_details_toggle.text()=='แสดงรายละเอียดระบบ'
     finally:
         window.dirty=False
         window.close()

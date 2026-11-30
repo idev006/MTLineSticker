@@ -18,6 +18,9 @@ from dataclasses import asdict
 from .guidance_ui import ImageCanvas, BackgroundDialog
 from .numeric_ui import NumericControl
 from .scanner import scan_folder
+from .thai_ui import status_text, sheet_state_text, pair_text, revision_label, AI_MODE_TEXT, thai_message
+from .window_fit import fit_to_screen
+import time
 
 
 # Use the platform Qt style and system palette; proof colors are image content.
@@ -30,51 +33,51 @@ def button(text, callback, primary=False):
 
 
 def analysis_summary(report):
-    if not report: return 'No analysis report stored for the latest run.'
+    if not report: return 'ยังไม่มีรายงานการวิเคราะห์ของการประมวลผลล่าสุด'
     analysis=report.get('analysis',report)
     mode=analysis.get('mode','unknown'); state=analysis.get('status','unknown')
-    text=f'Analysis: {mode} · {state}'
+    text=f'การวิเคราะห์: {mode} · {state}'
     if 'region_count' in analysis:
-        text+=f"\nDetected: {analysis['region_count']} sticker regions"
+        text+=f"\nตรวจพบ: {analysis['region_count']} บริเวณสติกเกอร์"
         if analysis.get('expected_count'):
-            text+=f" · expected: {analysis['expected_count']}"
+            text+=f" · ที่คาดไว้: {analysis['expected_count']}"
     if analysis.get('reason'):
-        text+='\nLocal analysis: '+str(analysis['reason'])
+        text+='\nผลวิเคราะห์ในเครื่อง: '+thai_message(str(analysis['reason']))
     ai=analysis.get('ai_review',{})
     if ai:
         text+=f"\nOpenRouter: {ai.get('status','unknown')} ({ai.get('mode','unknown')})"
         reasons=ai.get('trigger_reasons',[])
-        if reasons: text+=' · trigger: '+', '.join(reasons)
+        if reasons: text+=' · เหตุที่ส่งตรวจ: '+', '.join(reasons)
         if ai.get('reason'): text+=' · '+ai['reason']
-        if ai.get('model'): text+=' · model: '+str(ai['model'])
-        if ai.get('latency_seconds') is not None: text+=f" · {ai['latency_seconds']} s"
+        if ai.get('model'): text+=' · โมเดล: '+str(ai['model'])
+        if ai.get('latency_seconds') is not None: text+=f" · {ai['latency_seconds']} วินาที"
         usage=ai.get('usage')
         if isinstance(usage,dict):
             fields=[]
-            if usage.get('total_tokens') is not None: fields.append(f"{usage['total_tokens']} tokens")
-            if usage.get('cost') is not None: fields.append(f"provider-reported cost {usage['cost']}")
+            if usage.get('total_tokens') is not None: fields.append(f"{usage['total_tokens']} โทเคน")
+            if usage.get('cost') is not None: fields.append(f"ค่าใช้จ่ายที่ผู้ให้บริการแจ้ง {usage['cost']}")
             if fields: text+=' · '+', '.join(fields)
         advice=ai.get('response') or ai.get('warning')
-        if advice: text+='\nAdvisory only; does not change pixels: '+str(advice)[:1200]
+        if advice: text+='\nคำแนะนำเท่านั้น ไม่เปลี่ยนพิกเซล: '+str(advice)[:1200]
     return text
 
 
 def result_headline_text(job):
     from .paired_outputs import pair_state
     sync=pair_state(job.outputs,job.cut_outputs)
-    text=f'{job.status} · {len(job.outputs)} prepared + {len(job.cut_outputs)} cut · {sync}.'
+    text=f'{status_text(job.status)} · พร้อมใช้ {len(job.outputs)} + ตัดตามรูป {len(job.cut_outputs)} · {pair_text(sync)}'
     if job.status=='FAILED' and job.error:
         # AI advice is presented in the expandable details.
-        text+='\nFailure: '+job.error.partition('; OpenRouter advisory:')[0]
+        text+='\nสาเหตุที่ล้มเหลว: '+thai_message(job.error.partition('; OpenRouter advisory:')[0])
     return text
 
 
 def result_details_text(job):
-    note=('Previous successful results — not the current run/settings.'
+    note=('ผลที่สำเร็จครั้งก่อน ไม่ใช่ผลของการประมวลผลหรือการตั้งค่าปัจจุบัน'
           if job.status!='COMPLETED' and job.outputs
-          else 'No files were exported. Use Inspect sheet / expected count before retrying.'
+          else 'ไม่ได้สร้างไฟล์ใด ให้กด ตรวจชีต / จำนวนที่คาดไว้ ก่อนลองใหม่'
           if job.status=='FAILED'
-          else 'Technical checks do not replace visual review.')
+          else 'การตรวจทางเทคนิคไม่แทนการตรวจด้วยตา')
     return analysis_summary(job.analysis_report)+'\n'+note
 
 
@@ -110,30 +113,30 @@ class ResultCard(QWidget):
         self.canvas.background=common
         layout.addWidget(self.canvas,1)
         layout.addWidget(QLabel(f'{frame:02d}  ·  {Path(path).name}'))
-        self.color=QComboBox(); self.color.addItems(['Use shared background',*PROOF_COLORS,'Custom…'])
+        self.color=QComboBox(); self.color.addItems(['ใช้พื้นหลังร่วม',*PROOF_COLORS,'กำหนดเอง…'])
         self.color.currentTextChanged.connect(self.change_color); layout.addWidget(self.color)
-        layout.addWidget(button('Edit sticker properties',lambda:self.selected.emit(frame)))
-        layout.addWidget(button('Edit image',lambda:self.editRequested.emit(frame),True))
-        self.review_group=QGroupBox('Review status')
-        self.review_group.setAccessibleName(f'Sticker {frame} review status')
+        layout.addWidget(button('แก้ค่าของสติกเกอร์นี้',lambda:self.selected.emit(frame)))
+        layout.addWidget(button('แก้ไขภาพ',lambda:self.editRequested.emit(frame),True))
+        self.review_group=QGroupBox('สถานะการตรวจ')
+        self.review_group.setAccessibleName(f'สถานะการตรวจสติกเกอร์ {frame}')
         review_layout=QVBoxLayout(self.review_group); review_layout.setContentsMargins(8,4,8,4); review_layout.setSpacing(0)
         self.review_buttons={}
         self.review_choice=QButtonGroup(self.review_group); self.review_choice.setExclusive(True)
-        for state,label in (('UNREVIEWED','Unreviewed'),('NEEDS_FIX','Needs fix'),('APPROVED','Approved')):
-            option=QRadioButton(label); option.setAccessibleName(f'Sticker {frame}: {label}')
-            option.setToolTip({'UNREVIEWED':'Not reviewed yet','NEEDS_FIX':'Needs changes before approval',
-                               'APPROVED':'Approved for reviewed export'}[state])
+        for state,label in (('UNREVIEWED','ยังไม่ตรวจ'),('NEEDS_FIX','ต้องแก้'),('APPROVED','อนุมัติ')):
+            option=QRadioButton(label); option.setAccessibleName(f'สติกเกอร์ {frame}: {label}')
+            option.setToolTip({'UNREVIEWED':'ยังไม่ได้ตรวจ','NEEDS_FIX':'ต้องแก้ก่อนอนุมัติ',
+                               'APPROVED':'อนุมัติแล้ว ส่งออกได้'}[state])
             option.clicked.connect(lambda checked=False,value=state: self.reviewRequested.emit(frame,value) if checked else None)
             self.review_choice.addButton(option); self.review_buttons[state]=option; review_layout.addWidget(option)
         layout.addWidget(self.review_group)
         self.set_review_state('UNREVIEWED')
         self.canvas.opened.connect(self.enlarge)
-        self.setToolTip('Double-click image to inspect larger. Proof colors do not change the PNG.')
+        self.setToolTip('ดับเบิลคลิกภาพเพื่อดูขนาดใหญ่ สีพื้นหลังสำหรับตรวจไม่เปลี่ยนไฟล์ PNG')
 
     def change_color(self,text):
-        if text=='Use shared background': self.override=None
-        elif text=='Custom…':
-            color=QColorDialog.getColor(QColor(self.override or '#FFFFFF'),self,'Proof background')
+        if text=='ใช้พื้นหลังร่วม': self.override=None
+        elif text=='กำหนดเอง…':
+            color=QColorDialog.getColor(QColor(self.override or '#FFFFFF'),self,'พื้นหลังสำหรับตรวจ')
             if not color.isValid(): return
             self.override=color.name()
         else: self.override=PROOF_COLORS[text]
@@ -159,49 +162,49 @@ class SettingsForm(QWidget):
         outer=QVBoxLayout(self); outer.setContentsMargins(0,0,0,0)
         self.sections=QTabWidget(); outer.addWidget(self.sections)
         forms={}
-        for section in ('Crop','Frame cleanup','Background','Canvas / edges','Analysis / AI'):
+        for section in ('ครอป','ล้างกรอบ','พื้นหลัง','ขอบภาพ','แยกชีต / AI'):
             page=QWidget(); form=QFormLayout(page); form.setRowWrapPolicy(QFormLayout.WrapAllRows)
             forms[section]=form; self.sections.addTab(page,section)
-        names={'background_mode':'Background mode','bg_tolerance':'Background tolerance','bg_softness':'Background softness',
-               'analysis_mode':'Sheet analysis','ai_mode':'OpenRouter assist',
-               'alpha_haze_cleanup':'Remove possible faint background haze (opt-in)',
-               'alpha_haze_threshold':'Haze alpha ceiling (1-96 / 255)',
-               'alpha_haze_guard':'Preserve band around artwork (source px)',
-               'frame_cut_method':'Frame cutting method','frame_clearance':'Extra inside border (1-3 px)',
-               'crop_separate_sides':'Adjust each side independently',
-               'crop_top':'Top (source px)','crop_right':'Right (source px)',
-               'crop_bottom':'Bottom (source px)','crop_left':'Left (source px)',
-               'frame_hue_tolerance':'Connected cleanup hue tolerance (0-45)',
-               'frame_cleanup_band':'Connected cleanup band limit (px)',
-               'inner_border_crop':'Linked fixed border inset (px)','fit_margin':'Canvas margin (px)',
-               'remove_printed_frame':'Remove printed color frame', 'remove_frame_numbers':'Remove detached corner badge / number',
-               'clean_edge_strength':'Clean white edge (%) · 0 = off',
-               'clean_edge_radius':'Clean edge radius (source px)',
-               'unframed_edge_unmix':'Unframed: remove sheet-color fringe from edges'}
+        names={'background_mode':'โหมดพื้นหลัง','bg_tolerance':'ค่าความต่างสีพื้นหลัง','bg_softness':'ความนุ่มของขอบพื้นหลัง',
+               'analysis_mode':'วิธีแยกชีต','ai_mode':'ตัวช่วย OpenRouter',
+               'alpha_haze_cleanup':'ลบฝ้าพื้นหลังจาง ๆ ที่อาจเหลือ (เลือกเปิดเอง)',
+               'alpha_haze_threshold':'เพดานความทึบของฝ้า (1-96 / 255)',
+               'alpha_haze_guard':'แถบกันรอบตัวงาน (px ต้นฉบับ)',
+               'frame_cut_method':'วิธีตัดกรอบ','frame_clearance':'เว้นเข้าในขอบกรอบเพิ่ม (1-3 px)',
+               'crop_separate_sides':'ปรับแต่ละด้านแยกกัน',
+               'crop_top':'ด้านบน (px ต้นฉบับ)','crop_right':'ด้านขวา (px ต้นฉบับ)',
+               'crop_bottom':'ด้านล่าง (px ต้นฉบับ)','crop_left':'ด้านซ้าย (px ต้นฉบับ)',
+               'frame_hue_tolerance':'ค่าความต่างเฉดสีของการล้างส่วนที่ติดกรอบ (0-45)',
+               'frame_cleanup_band':'ความกว้างสูงสุดของการล้างส่วนที่ติดกรอบ (px)',
+               'inner_border_crop':'ระยะตัดเข้าจากกรอบแบบคงที่ (px)','fit_margin':'ระยะขอบผืนภาพ (px)',
+               'remove_printed_frame':'ลบกรอบสีที่พิมพ์ไว้', 'remove_frame_numbers':'ลบป้าย/ตัวเลขที่มุมซึ่งแยกจากตัวงาน',
+               'clean_edge_strength':'ล้างขอบขาว (%) · 0 = ปิด',
+               'clean_edge_radius':'รัศมีการล้างขอบ (px ต้นฉบับ)',
+               'unframed_edge_unmix':'ไม่มีกรอบ: ลบสีพื้นชีตที่ติดขอบ'}
         for key,title in names.items():
-            section=('Background' if key in ('background_mode','bg_tolerance','bg_softness','alpha_haze_cleanup','alpha_haze_threshold','alpha_haze_guard') else
-                     'Analysis / AI' if key in ('analysis_mode','ai_mode') else
-                     'Canvas / edges' if key in ('fit_margin','clean_edge_strength','clean_edge_radius','unframed_edge_unmix') else
-                     'Frame cleanup' if key in ('frame_hue_tolerance','frame_cleanup_band','remove_printed_frame','remove_frame_numbers') else 'Crop')
+            section=('พื้นหลัง' if key in ('background_mode','bg_tolerance','bg_softness','alpha_haze_cleanup','alpha_haze_threshold','alpha_haze_guard') else
+                     'แยกชีต / AI' if key in ('analysis_mode','ai_mode') else
+                     'ขอบภาพ' if key in ('fit_margin','clean_edge_strength','clean_edge_radius','unframed_edge_unmix') else
+                     'ล้างกรอบ' if key in ('frame_hue_tolerance','frame_cleanup_band','remove_printed_frame','remove_frame_numbers') else 'ครอป')
             layout=forms[section]
             label=QLabel(title); self.labels[key]=(label,title)
             if key=='background_mode':
                 control=QComboBox()
-                for text,value in [('Auto detect','auto'),('Remove bg','remove'),('Not remove bg','keep')]: control.addItem(text,value)
+                for text,value in [('ตรวจหาอัตโนมัติ','auto'),('ลบพื้นหลัง','remove'),('ไม่ลบพื้นหลัง','keep')]: control.addItem(text,value)
                 control.currentIndexChanged.connect(lambda _:self.emit_change('background_mode',self.inputs['background_mode'].currentData()))
             elif key=='analysis_mode':
-                control=QComboBox(); control.setAccessibleName('Sheet analysis mode')
-                control.addItem('Grid frames','grid'); control.addItem('Unframed stickers','unframed')
-                control.setToolTip('Choose how the whole source sheet is segmented. Unframed mode requires a locally confident silhouette/background separation.')
+                control=QComboBox(); control.setAccessibleName('วิธีแยกชีต')
+                control.addItem('มีกรอบ (ตาราง)','grid'); control.addItem('ไม่มีกรอบ','unframed')
+                control.setToolTip('เลือกวิธีแยกสติกเกอร์ออกจากทั้งชีต โหมดไม่มีกรอบต้องแยกรูปทรงออกจากพื้นชีตได้อย่างมั่นใจ')
                 control.currentIndexChanged.connect(lambda _:self.emit_change('analysis_mode',self.inputs['analysis_mode'].currentData()))
             elif key=='ai_mode':
-                control=QComboBox(); control.setAccessibleName('OpenRouter assist mode')
-                control.addItem('Off','off'); control.addItem('On','on'); control.addItem('Auto','auto')
-                control.setToolTip('On requests an advisory review for every sheet. Auto requests one only when local uncertainty triggers it. Selected source images may be transmitted to OpenRouter and usage may incur cost. AI never changes pixels or overrides local safety gates.')
+                control=QComboBox(); control.setAccessibleName('โหมดตัวช่วย OpenRouter')
+                control.addItem('ปิด','off'); control.addItem('เปิด','on'); control.addItem('อัตโนมัติ','auto')
+                control.setToolTip('เปิด: ขอคำแนะนำทุกชีต · อัตโนมัติ: ขอเมื่อการวิเคราะห์ในเครื่องไม่แน่ใจ ภาพต้นฉบับที่เลือกอาจถูกส่งไป OpenRouter และอาจมีค่าใช้จ่าย AI ไม่เปลี่ยนพิกเซลและข้ามการตรวจความปลอดภัยในเครื่องไม่ได้')
                 control.currentIndexChanged.connect(lambda _:self.emit_change('ai_mode',self.inputs['ai_mode'].currentData()))
             elif key=='frame_cut_method':
                 control=QComboBox()
-                for text,value in [('Measured inner edge (recommended)','inner_edge'),('Inner edge + connected frame cleanup','inner_connected'),('Fixed inset only','fixed_inset'),('Legacy color removal (caution)','legacy_color')]: control.addItem(text,value)
+                for text,value in [('วัดขอบในของกรอบ (แนะนำ)','inner_edge'),('ขอบใน + ล้างส่วนที่ติดกรอบ','inner_connected'),('ตัดเข้าคงที่อย่างเดียว','fixed_inset'),('ลบสีแบบเดิม (ระวัง)','legacy_color')]: control.addItem(text,value)
                 control.currentIndexChanged.connect(lambda _:self.emit_change('frame_cut_method',self.inputs['frame_cut_method'].currentData()))
             elif key in ('remove_frame_numbers','remove_printed_frame','crop_separate_sides','alpha_haze_cleanup','unframed_edge_unmix'):
                 control=QCheckBox(); control.toggled.connect(lambda value,k=key:self.emit_change(k,value))
@@ -215,17 +218,17 @@ class SettingsForm(QWidget):
                 control.valueChanged.connect(lambda value,k=key:self.emit_change(k,value))
             self.inputs[key]=control; layout.addRow(label,control)
             if key=='frame_cut_method':
-                control.setToolTip('Measured inner edge preserves pixels inside the crop. Connected cleanup also removes matching-color fragments joined to the frame; inspect artwork touching the frame. Legacy removal may damage matching-color text. Old projects retain their saved method.')
+                control.setToolTip('วัดขอบใน: เก็บพิกเซลภายในครอปไว้ทั้งหมด · ล้างส่วนที่ติดกรอบ: ลบชิ้นสีเดียวกับกรอบที่ติดกับกรอบด้วย ควรตรวจตัวงานที่แตะกรอบ · ลบสีแบบเดิม: อาจทำให้ตัวอักษรสีเดียวกับกรอบเสีย โปรเจกต์เก่าใช้วิธีที่บันทึกไว้เดิม')
             elif key=='frame_clearance':
-                control.setToolTip('Additional source pixels inside the measured inner edge. Start at 1; increasing to 3 may clip artwork close to the frame.')
+                control.setToolTip('จำนวนพิกเซลต้นฉบับที่เว้นเข้าไปจากขอบในที่วัดได้ เริ่มที่ 1 ถ้าเพิ่มเป็น 3 อาจตัดตัวงานที่ชิดกรอบ')
             elif key=='remove_printed_frame':
-                control.setToolTip('Legacy method only. Matching-color artwork near the edge may be damaged. Prefer measured inner edge and inspect the preview.')
+                control.setToolTip('ใช้กับวิธีลบสีแบบเดิมเท่านั้น ตัวงานสีเดียวกับกรอบใกล้ขอบอาจเสียหาย แนะนำให้ใช้วัดขอบในและตรวจตัวอย่างก่อน')
             elif key=='remove_frame_numbers':
-                control.setToolTip('Explicitly remove a small detached badge anchored at the top-left corner. Preview first if artwork also occupies that corner.')
+                control.setToolTip('ลบป้ายเล็กที่แยกจากตัวงานบริเวณมุมซ้ายบน ถ้ามีตัวงานอยู่ที่มุมนั้นด้วย ให้ดูตัวอย่างก่อน')
             elif key=='unframed_edge_unmix':
-                control.setToolTip('Unframed sheets on a flat background only. Edge pixels blended with the sheet color (for example a pink rim from a magenta sheet) get the sheet color removed and matching transparency. Only a 3 px band at the silhouette edge can change, and artwork close to the sheet color is left alone. Turn off for a sheet if its edge artwork looks thinned; review on white, green and dark.')
+                control.setToolTip('ใช้กับชีตไม่มีกรอบบนพื้นสีเรียบเท่านั้น พิกเซลขอบที่ผสมสีพื้นชีต (เช่น ขอบชมพูจากพื้นบานเย็น) จะถูกเอาสีพื้นออกและปรับความโปร่งใสให้ตรงกัน เปลี่ยนได้เฉพาะแถบ 3 px ที่ขอบรูปทรง และไม่แตะตัวงานที่สีใกล้สีพื้น ถ้าขอบตัวงานดูบางลง ให้ปิดเฉพาะชีตนั้น แล้วตรวจบนพื้นขาว เขียว และเข้ม')
             elif key.startswith('alpha_haze_'):
-                control.setToolTip('Auto mode only. Remove possible faint haze connected to the crop boundary, while retaining a band around stronger artwork. Detached translucent artwork may also be removed. Use Protect and Compare source pixels before accepting the result; this does not certify a clean background.')
+                control.setToolTip('ใช้กับโหมดอัตโนมัติเท่านั้น ลบฝ้าจาง ๆ ที่ต่อกับขอบครอป โดยเว้นแถบรอบตัวงานที่ทึบกว่า ตัวงานโปร่งแสงที่แยกออกมาอาจถูกลบด้วย ให้ใช้การป้องกันและเทียบพิกเซลต้นฉบับก่อนยอมรับผล การลบนี้ไม่รับรองว่าพื้นหลังสะอาด')
 
     def emit_change(self,key,value):
         self.update_mode_controls()
@@ -240,7 +243,7 @@ class SettingsForm(QWidget):
             else:
                 control.setMaximum(max(control.maximum(),value)); control.setValue(value)
             label,title=self.labels[key]
-            suffix='' if overrides is None else (' · override' if key in overrides else ' · inherited')
+            suffix='' if overrides is None else (' · ตั้งเฉพาะ' if key in overrides else ' · ใช้ค่าตั้งต้น')
             label.setText(title+suffix)
         self.loading=False
         self.update_mode_controls()
@@ -253,7 +256,7 @@ class SettingsForm(QWidget):
         separate=self.inputs['crop_separate_sides'].isChecked()
         for key in ('crop_top','crop_right','crop_bottom','crop_left'):
             self.inputs[key].setEnabled(separate)
-            self.inputs[key].setToolTip('Measured methods: additional inset after clearance. Fixed/legacy: absolute inset from detected frame. Zero adds no crop.')
+            self.inputs[key].setToolTip('วิธีวัดขอบ: ระยะตัดเข้าเพิ่มหลังระยะเว้น · วิธีคงที่/แบบเดิม: ระยะตัดเข้าจากกรอบที่ตรวจพบ · 0 = ไม่ตัดเพิ่ม')
         for key in ('frame_hue_tolerance','frame_cleanup_band'):
             self.inputs[key].setEnabled(method=='inner_connected')
         self.inputs['inner_border_crop'].setEnabled(not separate and method not in ('inner_edge','inner_connected'))
@@ -272,7 +275,7 @@ class SettingsForm(QWidget):
         for key in ('analysis_mode','ai_mode'):
             self.inputs[key].setEnabled(enabled)
             if not enabled:
-                self.inputs[key].setToolTip('Analysis and AI modes are sheet-level settings. Select Whole sheet to change them.')
+                self.inputs[key].setToolTip('วิธีแยกชีตและโหมด AI ตั้งได้ทั้งชีตเท่านั้น เลือก ทั้งชีต เพื่อเปลี่ยน')
 
     def values(self):
         return {key:(c.currentData() if isinstance(c,QComboBox) else c.isChecked() if isinstance(c,QCheckBox) else c.value()) for key,c in self.inputs.items()}
@@ -300,19 +303,19 @@ class FolderImportDialog(QDialog):
 
     def __init__(self,folder,rows,existing=(),parent=None):
         super().__init__(parent)
-        self.setWindowTitle('Choose sheets to add'); self.resize(750,500)
+        self.setWindowTitle('เลือกชีตที่จะเพิ่ม'); self.resize(750,500)
         self.folder=Path(folder).resolve(); self.existing={str(Path(p).resolve()) for p in existing}
         layout=QVBoxLayout(self)
-        note=QLabel('Select source sheets. Files in output folders and duplicate images start unchecked.'); note.setWordWrap(True)
+        note=QLabel('เลือกชีตต้นฉบับ ไฟล์ในโฟลเดอร์ผลลัพธ์และภาพซ้ำจะไม่ถูกเลือกไว้ก่อน'); note.setWordWrap(True)
         layout.addWidget(note)
-        self.tree=QTreeWidget(); self.tree.setHeaderLabels(['Image','Reason to review']); self.tree.setRootIsDecorated(False)
+        self.tree=QTreeWidget(); self.tree.setHeaderLabels(['ภาพ','เหตุที่ควรตรวจ']); self.tree.setRootIsDecorated(False)
         layout.addWidget(self.tree)
         for row in rows:
             path=Path(row['path']).resolve(); relative=path.relative_to(self.folder)
             reasons=[]
-            if any(part.lower() in self.OUTPUT_FOLDERS for part in relative.parts[:-1]): reasons.append('output folder')
-            if row['duplicate']: reasons.append('duplicate image')
-            if str(path) in self.existing: reasons.append('already in project')
+            if any(part.lower() in self.OUTPUT_FOLDERS for part in relative.parts[:-1]): reasons.append('อยู่ในโฟลเดอร์ผลลัพธ์')
+            if row['duplicate']: reasons.append('ภาพซ้ำ')
+            if str(path) in self.existing: reasons.append('มีในโปรเจกต์แล้ว')
             item=QTreeWidgetItem([str(relative),' · '.join(reasons)])
             item.setData(0,Qt.UserRole,str(path)); item.setToolTip(0,str(path))
             item.setFlags(item.flags()|Qt.ItemIsUserCheckable)
@@ -323,7 +326,7 @@ class FolderImportDialog(QDialog):
         self.count=QLabel(); layout.addWidget(self.count)
         self.tree.itemChanged.connect(self.update_count); self.update_count()
         buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel)
-        buttons.button(QDialogButtonBox.Ok).setText('Add selected')
+        buttons.button(QDialogButtonBox.Ok).setText('เพิ่มที่เลือก')
         buttons.accepted.connect(self.accept); buttons.rejected.connect(self.reject); layout.addWidget(buttons)
 
     def selected_paths(self):
@@ -332,7 +335,7 @@ class FolderImportDialog(QDialog):
                 if self.tree.topLevelItem(index).checkState(0)==Qt.Checked]
 
     def update_count(self,*args):
-        self.count.setText(f'{len(self.selected_paths())} of {self.tree.topLevelItemCount()} images selected')
+        self.count.setText(f'เลือกแล้ว {len(self.selected_paths())} จาก {self.tree.topLevelItemCount()} ภาพ')
 
 
 class BatchWindow(QMainWindow):
@@ -341,46 +344,50 @@ class BatchWindow(QMainWindow):
         configure_locale()
         super().__init__(); self.project=BatchProject(); self.project_path=None; self.dirty=False
         self.worker=None; self.current_id=None; self.common=DEFAULT_PROOF_COLOR; self.cards=[]; self.loading=False
+        self.output_root=None  # chosen once per opened project, then reused by every run
         self.settings=QSettings('MTDEV','BatchWorkspace')
-        self.setWindowTitle('MT LINE Sticker Studio — Batch workspace'); self.resize(1440,900); self.setMinimumSize(1020,680)
+        self.setWindowTitle('MT LINE Sticker Studio — พื้นที่ทำงาน'); fit_to_screen(self,1440,900); self.setMinimumSize(1020,680)
 
         root=QWidget(); self.setCentralWidget(root); outer=QVBoxLayout(root); outer.setContentsMargins(8,6,8,6)
         outer.setSpacing(4)
-        toolbar=QToolBar('Workspace actions',self); toolbar.setObjectName('WorkspaceActions')
+        toolbar=QToolBar('คำสั่งพื้นที่ทำงาน',self); toolbar.setObjectName('WorkspaceActions')
         toolbar.setMovable(False); toolbar.setFloatable(False)
 
         self.addToolBar(toolbar)
         self.edit_actions=[]
-        for text,action in [('Add files',self.add_files),('Add folder',self.add_folder),('Open project',self.open_project),('Save project',self.save_project),('Remove selected',self.remove_selected)]:
+        for text,action in [('เพิ่มไฟล์',self.add_files),('เพิ่มโฟลเดอร์',self.add_folder),('เปิดโปรเจกต์',self.open_project),('บันทึกโปรเจกต์',self.save_project),('นำชีตที่เลือกออก',self.remove_selected)]:
             b=button(text,action); toolbar.addWidget(b); self.edit_actions.append(b)
         toolbar.addSeparator()
-        self.run_selected=button('Run selected',lambda:self.start(self.selected_ids()),True)
-        self.run_selected.setToolTip('Run highlighted, enabled sheets. Completed sheets are processed again. Ctrl/Shift-click to select multiple sheets.')
-        self.run_all=button('Run all',lambda:self.start(None),True)
-        self.run_all.setToolTip('Run every enabled sheet, including completed sheets. Use Resume pending to skip completed sheets.')
-        self.retry=button('Retry failed',lambda:self.start([j.id for j in self.project.jobs if j.status=='FAILED']))
-        self.retry.setToolTip('Run enabled sheets whose latest attempt failed.')
-        self.resume=button('Resume pending',lambda:self.start(self.project.resume_ids()))
-        self.resume.setToolTip('Run enabled ready, stale, cancelled, or interrupted sheets. Failed sheets use Retry failed.')
-        self.cancel=button('Cancel',self.cancel_run); self.cancel.setEnabled(False)
-        self.cancel.setToolTip('Stop starting new sheets. Sheets already running finish safely.')
+        self.run_selected=button('ประมวลผลที่เลือก',lambda:self.start(self.selected_ids()),True)
+        self.run_selected.setToolTip('ประมวลผลชีตที่ไฮไลต์และเปิดใช้งาน ชีตที่เสร็จแล้วจะถูกประมวลผลใหม่ กด Ctrl/Shift ค้างแล้วคลิกเพื่อเลือกหลายชีต')
+        self.run_all=button('ประมวลผลทั้งหมด',lambda:self.start(None),True)
+        self.run_all.setToolTip('ประมวลผลทุกชีตที่เปิดใช้งาน รวมชีตที่เสร็จแล้ว ถ้าต้องการข้ามชีตที่เสร็จแล้ว ให้ใช้ ทำต่อที่ค้าง')
+        self.retry=button('ลองใหม่เฉพาะที่ล้มเหลว',lambda:self.start([j.id for j in self.project.jobs if j.status=='FAILED']))
+        self.retry.setToolTip('ประมวลผลชีตที่เปิดใช้งานซึ่งครั้งล่าสุดล้มเหลว')
+        self.resume=button('ทำต่อที่ค้าง',lambda:self.start(self.project.resume_ids()))
+        self.resume.setToolTip('ประมวลผลชีตที่พร้อม ค่าเปลี่ยน ถูกยกเลิก หรือถูกขัดจังหวะ ชีตที่ล้มเหลวให้ใช้ ลองใหม่เฉพาะที่ล้มเหลว')
+        self.cancel=button('ยกเลิก',self.cancel_run); self.cancel.setEnabled(False)
+        self.cancel.setToolTip('หยุดเริ่มชีตใหม่ ชีตที่กำลังทำอยู่จะทำจนเสร็จอย่างปลอดภัย')
         for b in (self.run_selected,self.run_all,self.retry,self.resume,self.cancel): toolbar.addWidget(b)
         toolbar.addSeparator()
-        export_button=button('Export reviewed PNGs',self.export_results); toolbar.addWidget(export_button); self.edit_actions.append(export_button)
-        canvas_button=button('Prepare canvas…',self.prepare_canvas); toolbar.addWidget(canvas_button); self.edit_actions.append(canvas_button)
+        export_button=button('ส่งออก PNG ที่อนุมัติ',self.export_results); toolbar.addWidget(export_button); self.edit_actions.append(export_button)
+        canvas_button=button('เตรียมผืนภาพ…',self.prepare_canvas); toolbar.addWidget(canvas_button); self.edit_actions.append(canvas_button)
+        self.output_button=button('โฟลเดอร์ผลลัพธ์…',self.change_output_root)
+        self.output_button.setToolTip('เลือกโฟลเดอร์ที่การประมวลผลจะเขียนผลลัพธ์ ถามครั้งเดียวต่อโปรเจกต์ แล้วใช้ซ้ำ')
+        toolbar.addWidget(self.output_button); self.edit_actions.append(self.output_button)
         toolbar.addSeparator()
-        toolbar.addWidget(button('About Us',self.show_about))
-        help_menu=self.menuBar().addMenu('Help')
+        toolbar.addWidget(button('เกี่ยวกับโปรแกรม',self.show_about))
+        help_menu=self.menuBar().addMenu('ช่วยเหลือ')
         manual=help_menu.addAction('คู่มือภาษาไทย'); manual.setShortcut('F1')
         manual.triggered.connect(lambda:self.open_user_document('USER_MANUAL_TH'))
         prompts=help_menu.addAction('ตัวอย่างพรอมป์ต์ Sticker Sheet')
         prompts.triggered.connect(lambda:self.open_user_document('STICKER_PROMPTS_TH'))
-        help_menu.addSeparator(); help_menu.addAction('About Us',self.show_about)
-        toolbar.setToolTip('Import → Configure → Run → Inspect / edit → Save project → Export reviewed PNGs')
+        help_menu.addSeparator(); help_menu.addAction('เกี่ยวกับโปรแกรม',self.show_about)
+        toolbar.setToolTip('นำเข้า → ตั้งค่า → ประมวลผล → ตรวจ / แก้ไข → บันทึกโปรเจกต์ → ส่งออก PNG ที่อนุมัติ')
         self.splitter=QSplitter(Qt.Horizontal); outer.addWidget(self.splitter,1)
         left=QWidget(); ll=QVBoxLayout(left); ll.setContentsMargins(0,0,4,0)
-        ll.addWidget(QLabel('SHEETS · select one to inspect'))
-        self.tree=QTreeWidget(); self.tree.setHeaderLabels(['Sheet','State']); self.tree.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        ll.addWidget(QLabel('ชีต · เลือกหนึ่งชีตเพื่อตรวจ'))
+        self.tree=QTreeWidget(); self.tree.setHeaderLabels(['ชีต','สถานะ']); self.tree.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.tree.setRootIsDecorated(False); self.tree.setIconSize(QSize(40,32))
         self.tree.header().setStretchLastSection(False)
         self.tree.header().setSectionResizeMode(0,QHeaderView.Stretch)
@@ -388,72 +395,72 @@ class BatchWindow(QMainWindow):
         self.tree.currentItemChanged.connect(self.select_item); self.tree.itemChanged.connect(self.toggle_item)
         ll.addWidget(self.tree); self.splitter.addWidget(left)
         self.tabs=QTabWidget(); self.splitter.addWidget(self.tabs)
-        self.source=ProofCanvas(); self.source.setMinimumSize(200,200); self.tabs.addTab(self.source,'Source')
+        self.source=ProofCanvas(); self.source.setMinimumSize(200,200); self.tabs.addTab(self.source,'ต้นฉบับ')
         result_page=QWidget(); rl=QVBoxLayout(result_page)
-        proof=QHBoxLayout(); self.background=QComboBox(); self.background.addItems([*PROOF_COLORS,'Custom…'])
+        proof=QHBoxLayout(); self.background=QComboBox(); self.background.addItems([*PROOF_COLORS,'กำหนดเอง…'])
         self.background.currentTextChanged.connect(self.proof_color)
-        self.output_view=QComboBox(); self.output_view.addItem('370×320 prepared','canvas'); self.output_view.addItem('Cut artwork','cut')
+        self.output_view=QComboBox(); self.output_view.addItem('พร้อมใช้ 370×320','canvas'); self.output_view.addItem('ตัดตามรูป','cut')
         self.output_view.currentIndexChanged.connect(lambda _:self.show_results())
         self.card_size=QSpinBox(); self.card_size.setRange(180,440); self.card_size.setValue(240); self.card_size.setSuffix(' px')
         self.card_size.valueChanged.connect(self.layout_cards)
-        proof.addWidget(QLabel('View')); proof.addWidget(self.output_view)
-        proof.addWidget(QLabel('Proof background')); proof.addWidget(self.background); proof.addStretch(); proof.addWidget(QLabel('Card size')); proof.addWidget(self.card_size)
-        rl.addLayout(proof); self.result_note=QLabel('Run a sheet to see individual transparent stickers.'); self.result_note.setWordWrap(True); rl.addWidget(self.result_note)
-        self.system_details_toggle=QPushButton('Show system details')
-        self.system_details_toggle.setAccessibleName('Show or hide system details')
+        proof.addWidget(QLabel('มุมมอง')); proof.addWidget(self.output_view)
+        proof.addWidget(QLabel('พื้นหลังสำหรับตรวจ')); proof.addWidget(self.background); proof.addStretch(); proof.addWidget(QLabel('ขนาดการ์ด')); proof.addWidget(self.card_size)
+        rl.addLayout(proof); self.result_note=QLabel('ประมวลผลชีตเพื่อดูสติกเกอร์พื้นโปร่งใสแต่ละดวง'); self.result_note.setWordWrap(True); rl.addWidget(self.result_note)
+        self.system_details_toggle=QPushButton('แสดงรายละเอียดระบบ')
+        self.system_details_toggle.setAccessibleName('แสดงหรือซ่อนรายละเอียดระบบ')
         self.system_details_toggle.setCheckable(True); self.system_details_toggle.setEnabled(False)
         self.system_details_toggle.toggled.connect(self.toggle_system_details)
         rl.addWidget(self.system_details_toggle,0,Qt.AlignLeft)
         self.system_details=QPlainTextEdit(); self.system_details.setReadOnly(True)
-        self.system_details.setAccessibleName('System analysis and OpenRouter advice')
+        self.system_details.setAccessibleName('ผลวิเคราะห์ของระบบและคำแนะนำจาก OpenRouter')
         self.system_details.setMaximumHeight(180); self.system_details.setVisible(False)
         rl.addWidget(self.system_details)
         self.scroll=QScrollArea(); self.scroll.setWidgetResizable(True)
         self.scroll.viewport().installEventFilter(self)
         self.card_area=QWidget(); self.grid=QGridLayout(self.card_area); self.grid.setAlignment(Qt.AlignTop|Qt.AlignLeft)
-        self.scroll.setWidget(self.card_area); rl.addWidget(self.scroll); self.tabs.addTab(result_page,'Results · prepared / cut')
-        self.log=QPlainTextEdit(); self.log.setReadOnly(True); self.tabs.addTab(self.log,'Activity')
-        self.inspector=QTabWidget(); self.splitter.addWidget(self.inspector)
+        self.scroll.setWidget(self.card_area); rl.addWidget(self.scroll); self.tabs.addTab(result_page,'ผลลัพธ์ · พร้อมใช้ / ตัดตามรูป')
+        self.log=QPlainTextEdit(); self.log.setReadOnly(True); self.tabs.addTab(self.log,'บันทึกการทำงาน')
+        self.inspector=QTabWidget(); self.inspector.setMinimumWidth(380); self.splitter.addWidget(self.inspector)  # settings tab bar needs ~340 px
         item_panel=QWidget(); form_layout=QVBoxLayout(item_panel)
-        self.item_title=QLabel('Select a sheet'); self.item_title.setWordWrap(True); form_layout.addWidget(self.item_title)
-        self.frame=QSpinBox(); self.frame.setRange(0,999); self.frame.setSpecialValueText('Whole sheet'); self.frame.setPrefix(''); self.frame.valueChanged.connect(self.refresh_properties)
-        form_layout.addWidget(QLabel('Settings target · Whole sheet or sticker number')); form_layout.addWidget(self.frame)
-        form_layout.addWidget(button('Inspect sheet / expected count',self.inspect_sheet))
-        form_layout.addWidget(button('Scoped frame-color deletion',self.scoped_cleanup))
+        self.item_title=QLabel('เลือกชีต'); self.item_title.setWordWrap(True); form_layout.addWidget(self.item_title)
+        self.frame=QSpinBox(); self.frame.setRange(0,999); self.frame.setSpecialValueText('ทั้งชีต'); self.frame.setPrefix(''); self.frame.valueChanged.connect(self.refresh_properties)
+        form_layout.addWidget(QLabel('ตั้งค่าให้ · ทั้งชีต หรือหมายเลขสติกเกอร์')); form_layout.addWidget(self.frame)
+        form_layout.addWidget(button('ตรวจชีต / จำนวนที่คาดไว้',self.inspect_sheet))
+        form_layout.addWidget(button('ลบสีกรอบเฉพาะพื้นที่',self.scoped_cleanup))
         self.item_form=SettingsForm(); self.item_form.changed.connect(self.item_change); form_layout.addWidget(self.item_form)
-        form_layout.addWidget(button('Reset to inherited',self.reset_target))
-        self.preview_one=button('Preview this sticker',lambda:self.start_sticker(False))
-        self.reprocess_one=button('Reprocess this sticker',lambda:self.start_sticker(True),True)
+        form_layout.addWidget(button('กลับไปใช้ค่าตั้งต้น',self.reset_target))
+        self.preview_one=button('ดูตัวอย่างสติกเกอร์นี้',lambda:self.start_sticker(False))
+        self.reprocess_one=button('ประมวลผลสติกเกอร์นี้ใหม่',lambda:self.start_sticker(True),True)
         form_layout.addWidget(self.preview_one); form_layout.addWidget(self.reprocess_one)
-        self.edit_pixels=button('Edit sticker pixels',self.edit_sticker_pixels)
+        self.edit_pixels=button('แก้ไขภาพสติกเกอร์นี้',self.edit_sticker_pixels)
         form_layout.addWidget(self.edit_pixels)
-        form_layout.addWidget(button('Compare revision history',self.compare_history))
-        form_layout.addWidget(button('Copy properties to selected',self.apply_selected))
-        form_layout.addWidget(button('Pick background / protect artwork',self.pick_background))
-        form_layout.addWidget(button('Load preset',self.load_preset))
-        form_layout.addWidget(button('Save target preset',self.save_target_preset))
-        form_layout.addWidget(button('Open result folder',self.open_output))
+        form_layout.addWidget(button('เทียบประวัติการแก้ไข',self.compare_history))
+        form_layout.addWidget(button('คัดลอกค่าไปยังชีตที่เลือก',self.apply_selected))
+        form_layout.addWidget(button('เลือกพื้นหลัง / ป้องกันตัวงาน',self.pick_background))
+        form_layout.addWidget(button('โหลดค่าที่บันทึกไว้',self.load_preset))
+        form_layout.addWidget(button('บันทึกค่าของเป้าหมายนี้',self.save_target_preset))
+        form_layout.addWidget(button('เปิดโฟลเดอร์ผลลัพธ์',self.open_output))
         self.item_info=QLabel(''); self.item_info.setWordWrap(True); form_layout.addWidget(self.item_info); form_layout.addStretch()
         item_scroll=QScrollArea(); item_scroll.setWidgetResizable(True); item_scroll.setWidget(item_panel)
-        self.inspector.addTab(item_scroll,'Item properties')
+        self.inspector.addTab(item_scroll,'ค่าของรายการ')
         default_panel=QWidget(); dl=QVBoxLayout(default_panel)
-        dl.addWidget(QLabel('Project defaults · inherited unless overridden'))
+        dl.addWidget(QLabel('ค่าตั้งต้นของโปรเจกต์ · ใช้กับทุกชีต ยกเว้นที่ตั้งเฉพาะ'))
         self.default_form=SettingsForm(); self.default_form.display(self.project.defaults); self.default_form.changed.connect(self.default_change); dl.addWidget(self.default_form)
         self.workers=QSpinBox(); self.workers.setRange(1,32); self.workers.setValue(self.project.workers); self.workers.valueChanged.connect(self.workers_change)
-        dl.addWidget(QLabel('Parallel sheets')); dl.addWidget(self.workers); dl.addStretch()
+        dl.addWidget(QLabel('จำนวนชีตที่ทำพร้อมกัน')); dl.addWidget(self.workers); dl.addStretch()
         defaults_scroll=QScrollArea(); defaults_scroll.setWidgetResizable(True); defaults_scroll.setWidget(default_panel)
-        self.inspector.addTab(defaults_scroll,'Defaults')
-        self.splitter.setSizes([280,800,360]); self.splitter.setChildrenCollapsible(False)
+        self.inspector.addTab(defaults_scroll,'ค่าตั้งต้น')
+        self.splitter.setSizes([260,780,400]); self.splitter.setChildrenCollapsible(False)
         self.splitter.splitterMoved.connect(self.layout_cards)
         state=self.settings.value('splitter')
         if state: self.splitter.restoreState(state)
         geometry=self.settings.value('geometry')
         if geometry: self.restoreGeometry(geometry)
-        self.statusBar().showMessage('Add sticker sheets or open a saved project to begin.')
+        self.statusBar().showMessage('เพิ่มชีตสติกเกอร์ หรือเปิดโปรเจกต์ที่บันทึกไว้เพื่อเริ่มงาน')
         self.refresh_properties()
 
     def mark_dirty(self):
-        self.dirty=True; self.setWindowTitle('MT LINE Sticker Studio — Batch workspace *')
+        self.dirty=True; self.setWindowTitle('MT LINE Sticker Studio — พื้นที่ทำงาน *')
 
     def show_about(self):
         from .about_ui import AboutDialog
@@ -463,9 +470,9 @@ class BatchWindow(QMainWindow):
         from .paths import PathManager
         path=PathManager.user_document(name)
         if not path.is_file():
-            QMessageBox.warning(self,'Help unavailable','ไม่พบเอกสาร กรุณาแตก ZIP ทั้งหมดแล้วเปิดโปรแกรมใหม่'); return
+            QMessageBox.warning(self,'ไม่พบคู่มือ','ไม่พบเอกสาร กรุณาแตก ZIP ทั้งหมดแล้วเปิดโปรแกรมใหม่'); return
         if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
-            QMessageBox.warning(self,'Cannot open help',f'เปิดเอกสารไม่สำเร็จ: {path}')
+            QMessageBox.warning(self,'เปิดคู่มือไม่ได้',f'เปิดเอกสารไม่สำเร็จ: {path}')
 
     def selected_ids(self): return [item.data(0,Qt.UserRole) for item in self.tree.selectedItems()]
 
@@ -474,9 +481,9 @@ class BatchWindow(QMainWindow):
         selected=set(self.selected_ids()); current=self.current_id
         self.tree.clear()
         for job in self.project.jobs:
-            state={'COMPLETED':'Review','RUNNING':'Running','READY':'Ready','FAILED':'Failed','STALE':'Stale','CANCELLED':'Cancelled'}.get(job.status,job.status)
+            state=sheet_state_text(job.status)
             item=QTreeWidgetItem([Path(job.source).name,state]); item.setData(0,Qt.UserRole,job.id)
-            item.setToolTip(0,job.source); item.setToolTip(1,'\n'.join(filter(None,[job.error,*job.warnings])))
+            item.setToolTip(0,job.source); item.setToolTip(1,thai_message('\n'.join(filter(None,[job.error,*job.warnings]))))
             item.setFlags(item.flags()|Qt.ItemIsUserCheckable); item.setCheckState(0,Qt.Checked if job.enabled else Qt.Unchecked)
             item.setIcon(0,QIcon(job.source)); self.tree.addTopLevelItem(item)
             if job.id==current: self.tree.setCurrentItem(item,0,QItemSelectionModel.NoUpdate)
@@ -494,64 +501,75 @@ class BatchWindow(QMainWindow):
         self.project.job(item.data(0,Qt.UserRole)).enabled=item.checkState(0)==Qt.Checked; self.mark_dirty()
 
     def add_files(self):
-        paths,_=QFileDialog.getOpenFileNames(self,'Add sticker sheets','','Images (*.png *.jpg *.jpeg *.webp)')
-        if paths: self.perform(lambda:self.project.add_files(paths)); self.refresh_tree()
+        paths,_=QFileDialog.getOpenFileNames(self,'เพิ่มชีตสติกเกอร์','','ภาพ (*.png *.jpg *.jpeg *.webp)')
+        if paths: self.import_paths(paths)
 
     def add_folder(self):
-        path=QFileDialog.getExistingDirectory(self,'Add sheets recursively')
+        path=QFileDialog.getExistingDirectory(self,'เพิ่มชีตจากโฟลเดอร์ (รวมโฟลเดอร์ย่อย)')
         if not path: return
         try: rows=scan_folder(path,recursive=True)
-        except OSError as exc: QMessageBox.warning(self,'Cannot scan folder',str(exc)); return
+        except OSError as exc: QMessageBox.warning(self,'สแกนโฟลเดอร์ไม่ได้',thai_message(str(exc))); return
         if not rows:
-            QMessageBox.information(self,'Add folder','No supported images found.'); return
+            QMessageBox.information(self,'เพิ่มโฟลเดอร์','ไม่พบภาพที่รองรับ'); return
         dialog=FolderImportDialog(path,rows,(j.source for j in self.project.jobs),self)
         if dialog.exec()!=QDialog.Accepted: return
         paths=dialog.selected_paths()
-        if paths: self.perform(lambda:self.project.add_files(paths)); self.refresh_tree()
+        if paths: self.import_paths(paths)
+
+    def import_paths(self,paths):
+        before=len(self.project.jobs)
+        self.perform(lambda:self.project.add_files(paths)); self.refresh_tree()
+        added=len(self.project.jobs)-before
+        self.statusBar().showMessage(f'เพิ่ม {added} ชีตแล้ว · เลือกชีตแล้วกด ตรวจชีต / จำนวนที่คาดไว้ หรือกดประมวลผล'
+                                     if added else 'ไม่ได้เพิ่มชีตใหม่ (อาจมีในโปรเจกต์แล้ว)')
 
     def remove_selected(self):
         ids=set(self.selected_ids())
         if not ids:
-            self.statusBar().showMessage('Select sheet rows to remove.'); return
-        answer=QMessageBox.question(self,'Remove selected sheets',
-            f'Remove {len(ids)} selected sheet(s) from this project?\nSource and output files stay on disk.',
+            self.statusBar().showMessage('เลือกแถวชีตที่จะนำออกก่อน'); return
+        answer=QMessageBox.question(self,'นำชีตที่เลือกออก',
+            f'นำชีตที่เลือก {len(ids)} ชีตออกจากโปรเจกต์นี้หรือไม่?\nไฟล์ต้นฉบับและไฟล์ผลลัพธ์ยังอยู่ในดิสก์',
             QMessageBox.Yes|QMessageBox.No,QMessageBox.No)
         if answer!=QMessageBox.Yes: return
         self.project.jobs=[j for j in self.project.jobs if j.id not in ids]
         self.current_id=None; self.refresh_tree(); self.refresh_properties(); self.show_results(); self.mark_dirty()
+        self.statusBar().showMessage(f'นำ {len(ids)} ชีตออกจากโปรเจกต์แล้ว ไฟล์ในดิสก์ยังอยู่')
 
     def perform(self,action):
-        try: action(); self.mark_dirty()
-        except (ValueError,OSError) as exc: QMessageBox.warning(self,'Cannot apply change',str(exc))
+        try: action(); self.mark_dirty(); return True
+        except (ValueError,OSError) as exc: QMessageBox.warning(self,'เปลี่ยนค่าไม่ได้',thai_message(str(exc))); return False
 
     def refresh_properties(self):
         self.item_form.setEnabled(self.current_id is not None)
         target=bool(self.current_id and self.frame.value()>0)
         self.preview_one.setEnabled(target)
-        self.reprocess_one.setEnabled(target and self.frame.value()<=len(self.project.job(self.current_id).outputs))
-        self.edit_pixels.setEnabled(self.reprocess_one.isEnabled())
+        # Use the condition, not isEnabled(): while a run is active the parent
+        # inspector is disabled, which would leave this button stuck off.
+        has_output=target and self.frame.value()<=len(self.project.job(self.current_id).outputs)
+        self.reprocess_one.setEnabled(has_output)
+        self.edit_pixels.setEnabled(has_output)
         if not self.current_id:
-            self.item_title.setText('Select a sheet to edit its properties.'); return
+            self.item_title.setText('เลือกชีตเพื่อแก้ค่า'); return
         job=self.project.job(self.current_id); frame=self.frame.value() or None
         try: config=self.project.effective(job,frame)
-        except ValueError as exc: self.item_info.setText(str(exc)); return
-        self.item_title.setText(Path(job.source).name+ ('\nEditing whole sheet' if frame is None else f'\nEditing sticker {frame:02d} only'))
+        except ValueError as exc: self.item_info.setText(thai_message(str(exc))); return
+        self.item_title.setText(Path(job.source).name+ ('\nกำลังแก้ค่าทั้งชีต' if frame is None else f'\nกำลังแก้ค่าเฉพาะสติกเกอร์ {frame:02d}'))
         overrides=job.overrides if frame is None else job.frames.get(str(frame),{})
         self.item_form.display(config,overrides)
         self.item_form.set_sheet_modes_enabled(frame is None)
         inferred_note=''
         if job.inferred_frames:
             if frame is None:
-                inferred_note='\nReview reconstructed frame(s): '+', '.join(f'{index:02d}' for index in job.inferred_frames)
+                inferred_note='\nตรวจกรอบที่สร้างขึ้นจากตำแหน่งข้างเคียง: '+', '.join(f'{index:02d}' for index in job.inferred_frames)
             elif frame in job.inferred_frames:
-                inferred_note='\nThis frame was reconstructed from neighboring grid evidence; inspect the source crop.'
-        warnings='\n'.join(job.warnings)
+                inferred_note='\nกรอบนี้สร้างขึ้นจากตำแหน่งกรอบข้างเคียง ให้ตรวจครอปจากต้นฉบับ'
+        warnings=thai_message('\n'.join(job.warnings))
         preflight_note=''
         if job.preflight_signature:
             from .sheet_preflight import preflight_signature
             if job.preflight_signature!=preflight_signature(self.project,job):
-                preflight_note='\nInspect preview is stale; inspect the sheet again before running.'
-        self.item_info.setText(f'{job.status}\n{job.error}{inferred_note}{preflight_note}\n{warnings}\n{analysis_summary(job.analysis_report)}\n{len(config.background_guidance)} guidance marks\nSelect a sticker to preview or reprocess it. Run the sheet first to enable saving one sticker. Previous files are kept.')
+                preflight_note='\nผลตรวจชีตล้าสมัย ให้ตรวจชีตอีกครั้งก่อนประมวลผล'
+        self.item_info.setText(f'{status_text(job.status)}\n{thai_message(job.error)}{inferred_note}{preflight_note}\n{warnings}\n{analysis_summary(job.analysis_report)}\nจุดกำหนดพื้นหลัง {len(config.background_guidance)} จุด\nเลือกหมายเลขสติกเกอร์เพื่อดูตัวอย่างหรือประมวลผลใหม่ ต้องประมวลผลทั้งชีตก่อนจึงบันทึกทีละดวงได้ ไฟล์เดิมยังเก็บไว้')
         self.source.picture=QPixmap(job.source); self.source.update()
 
     def item_change(self,key,value):
@@ -586,17 +604,17 @@ class BatchWindow(QMainWindow):
             if target:
                 dialog.locked_target=True
                 dialog.frame.setCurrentIndex(target-1); dialog.frame.setEnabled(False)
-                dialog.scope.setCurrentText('frame'); dialog.scope.setEnabled(False)
-            dialog.scope.removeItem(dialog.scope.findText('batch'))
+                dialog.scope.setCurrentIndex(dialog.scope.findData('frame')); dialog.scope.setEnabled(False)
+            dialog.scope.removeItem(dialog.scope.findData('batch'))
             if dialog.exec():
                 self.project.update([job.id],{'background_guidance':dialog.session.config.background_guidance,
                                               'bg_tolerance':dialog.session.config.bg_tolerance},frame=target)
                 self.mark_dirty(); self.refresh_properties(); self.refresh_tree(); self.update_result_note()
-        except (ValueError,OSError) as exc: QMessageBox.warning(self,'Background picker',str(exc))
+        except (ValueError,OSError) as exc: QMessageBox.warning(self,'เลือกพื้นหลัง',thai_message(str(exc)))
 
     def load_preset(self):
         if not self.current_id: return
-        path,_=QFileDialog.getOpenFileName(self,'Load settings for current sheet / sticker target','','Preset (*.json)')
+        path,_=QFileDialog.getOpenFileName(self,'โหลดค่าให้ชีต / สติกเกอร์ที่เลือก','','ไฟล์ค่าที่บันทึกไว้ (*.json)')
         if not path: return
         def apply():
             config=StudioConfig.load(path)
@@ -609,17 +627,17 @@ class BatchWindow(QMainWindow):
 
     def save_target_preset(self):
         if not self.current_id: return
-        path,_=QFileDialog.getSaveFileName(self,'Save settings for current target','','Preset (*.json)')
+        path,_=QFileDialog.getSaveFileName(self,'บันทึกค่าของเป้าหมายนี้','','ไฟล์ค่าที่บันทึกไว้ (*.json)')
         if not path: return
         try:
             config=self.project.effective(self.project.job(self.current_id),self.frame.value() or None)
             StudioConfig(engine=config).save(path)
-            self.statusBar().showMessage('Preset saved. Source-specific guidance remains tied to its original sheet.')
-        except (ValueError,OSError) as exc: QMessageBox.warning(self,'Save preset',str(exc))
+            self.statusBar().showMessage('บันทึกค่าแล้ว จุดกำหนดพื้นหลังยังผูกกับชีตต้นฉบับเดิม')
+        except (ValueError,OSError) as exc: QMessageBox.warning(self,'บันทึกค่า',thai_message(str(exc)))
 
     def proof_color(self,text):
-        if text=='Custom…':
-            color=QColorDialog.getColor(QColor('#FFFFFF'),self,'Common proof background')
+        if text=='กำหนดเอง…':
+            color=QColorDialog.getColor(QColor('#FFFFFF'),self,'พื้นหลังสำหรับตรวจร่วม')
             if not color.isValid(): return
             self.common=color.name()
         else: self.common=PROOF_COLORS[text]
@@ -627,7 +645,7 @@ class BatchWindow(QMainWindow):
 
     def update_result_note(self):
         if not self.current_id:
-            self.result_note.setText('Select a sheet, then run it to inspect results.')
+            self.result_note.setText('เลือกชีต แล้วประมวลผลเพื่อตรวจผลลัพธ์')
             self.system_details.clear(); self.system_details_toggle.setChecked(False)
             self.system_details_toggle.setEnabled(False)
             return
@@ -642,7 +660,7 @@ class BatchWindow(QMainWindow):
 
     def toggle_system_details(self,visible):
         self.system_details.setVisible(visible)
-        self.system_details_toggle.setText('Hide system details' if visible else 'Show system details')
+        self.system_details_toggle.setText('ซ่อนรายละเอียดระบบ' if visible else 'แสดงรายละเอียดระบบ')
 
     def show_results(self):
         for card in self.cards: self.grid.removeWidget(card); card.deleteLater()
@@ -678,64 +696,81 @@ class BatchWindow(QMainWindow):
 
     def save_project(self):
         path=self.project_path
-        if not path: path,_=QFileDialog.getSaveFileName(self,'Save batch project','','Sticker project (*.json)')
+        if not path: path,_=QFileDialog.getSaveFileName(self,'บันทึกโปรเจกต์','','โปรเจกต์สติกเกอร์ (*.json)')
         if not path: return False
         try:
             self.project.save(path); self.project_path=path; self.dirty=False
-            self.setWindowTitle('MT LINE Sticker Studio — '+Path(path).name); return True
-        except (ValueError,OSError) as exc: QMessageBox.warning(self,'Save failed',str(exc)); return False
+            self.setWindowTitle('MT LINE Sticker Studio — '+Path(path).name)
+            self.statusBar().showMessage('บันทึกโปรเจกต์แล้ว: '+str(path)); return True
+        except (ValueError,OSError) as exc: QMessageBox.warning(self,'บันทึกไม่สำเร็จ',thai_message(str(exc))); return False
 
     def may_discard(self):
         if not self.dirty: return True
-        result=QMessageBox.question(self,'Unsaved project','Save changes before continuing?',QMessageBox.Save|QMessageBox.Discard|QMessageBox.Cancel)
+        result=QMessageBox.question(self,'โปรเจกต์ยังไม่ได้บันทึก','บันทึกการเปลี่ยนแปลงก่อนทำต่อหรือไม่?',QMessageBox.Save|QMessageBox.Discard|QMessageBox.Cancel)
         return self.save_project() if result==QMessageBox.Save else result==QMessageBox.Discard
 
     def open_project(self):
         if not self.may_discard(): return
-        path,_=QFileDialog.getOpenFileName(self,'Open batch project','','Sticker project (*.json)')
+        path,_=QFileDialog.getOpenFileName(self,'เปิดโปรเจกต์','','โปรเจกต์สติกเกอร์ (*.json)')
         if not path: return
         try:
             project=BatchProject.load(path)
-            self.project=project; self.project_path=path; self.current_id=None
+            self.project=project; self.project_path=path; self.current_id=None; self.output_root=None
             self.default_form.display(project.defaults); self.workers.blockSignals(True); self.workers.setValue(project.workers); self.workers.blockSignals(False)
             self.refresh_tree(); self.refresh_properties(); self.show_results(); self.dirty=False
             self.setWindowTitle('MT LINE Sticker Studio — '+Path(path).name)
-        except (ValueError,OSError) as exc: QMessageBox.warning(self,'Open failed',str(exc))
+            self.statusBar().showMessage(f'เปิดโปรเจกต์แล้ว: {len(project.jobs)} ชีต · เลือกชีตเพื่อตรวจผลลัพธ์')
+        except (ValueError,OSError) as exc: QMessageBox.warning(self,'เปิดไม่สำเร็จ',thai_message(str(exc)))
 
     def start(self,ids):
         if self.worker and self.worker.isRunning(): return
         ids=None if ids is None else list(ids)
         if not any(j.enabled and (ids is None or j.id in ids) for j in self.project.jobs):
-            self.statusBar().showMessage('Select at least one enabled sheet.'); return
+            self.statusBar().showMessage('เลือกชีตที่เปิดใช้งานอย่างน้อยหนึ่งชีต'); return
         selected=[j for j in self.project.jobs if j.enabled and (ids is None or j.id in ids)]
         from .sheet_preflight import preflight_signature
         stale=[Path(job.source).name for job in selected if job.preflight_signature and
                job.preflight_signature!=preflight_signature(self.project,job)]
         if stale:
-            QMessageBox.warning(self,'Inspect preview is stale',
-                'Sheet settings or expected count changed after inspection. Inspect these sheets again before processing:\n\n'+
+            QMessageBox.warning(self,'ผลตรวจชีตล้าสมัย',
+                'ค่าของชีตหรือจำนวนที่คาดไว้เปลี่ยนหลังการตรวจ ให้ตรวจชีตเหล่านี้อีกครั้งก่อนประมวลผล:\n\n'+
                 '\n'.join(stale))
             return
         remote_modes={self.project.effective(job).ai_mode for job in selected} & {'on','auto'}
         if remote_modes:
-            modes=', '.join(mode.upper() for mode in ('on','auto') if mode in remote_modes)
+            modes=', '.join(AI_MODE_TEXT[mode] for mode in ('on','auto') if mode in remote_modes)
             remote_jobs=[(Path(job.source).name,self.project.effective(job).ai_mode) for job in selected
                          if self.project.effective(job).ai_mode in ('on','auto')]
-            sheet_list='\n'.join(f'• {name} — {mode.upper()}' for name,mode in remote_jobs)
-            detail=('ON sends each selected sheet for an advisory review. ' if 'on' in remote_modes else '')
-            detail+=('AUTO sends a sheet only when local uncertainty triggers review. ' if 'auto' in remote_modes else '')
-            detail+='Source images may be transmitted to OpenRouter and may incur provider usage charges. AI advice cannot change pixels or bypass local safety checks. Continue?'
-            consent=QMessageBox.question(self,'OpenRouter image review',f'{modes}\nSheets that may be sent:\n{sheet_list}\n\n{detail}',QMessageBox.Yes|QMessageBox.Cancel,QMessageBox.Cancel)
+            sheet_list='\n'.join(f'• {name} — {AI_MODE_TEXT[mode]}' for name,mode in remote_jobs)
+            detail=('เปิด: ส่งทุกชีตที่เลือกไปขอคำแนะนำ ' if 'on' in remote_modes else '')
+            detail+=('อัตโนมัติ: ส่งเฉพาะชีตที่การวิเคราะห์ในเครื่องไม่แน่ใจ ' if 'auto' in remote_modes else '')
+            detail+='ภาพต้นฉบับอาจถูกส่งไป OpenRouter และอาจมีค่าใช้บริการ คำแนะนำของ AI ไม่เปลี่ยนพิกเซลและข้ามการตรวจความปลอดภัยในเครื่องไม่ได้ ทำต่อหรือไม่?'
+            consent=QMessageBox.question(self,'ส่งภาพให้ OpenRouter ตรวจ',f'{modes}\nชีตที่อาจถูกส่ง:\n{sheet_list}\n\n{detail}',QMessageBox.Yes|QMessageBox.Cancel,QMessageBox.Cancel)
             if consent!=QMessageBox.Yes: return
         if not self.confirm_reprocess(selected): return
-        output=QFileDialog.getExistingDirectory(self,'Choose output root (outside source folders)',self.settings.value('output_root',''))
+        output=self.require_output_root()
         if not output: return
-        self.settings.setValue('output_root',output)
         self.set_running(True)
         self.worker=BatchWorker(self.project,output,ids)
         self.worker.progress.connect(self.on_progress); self.worker.completed.connect(self.on_complete)
         self.worker.failed.connect(self.batch_failed)
         self.worker.finished.connect(lambda:self.set_running(False)); self.worker.start()
+
+    def require_output_root(self):
+        """Return this project's output root, asking only the first time."""
+        if self.output_root and Path(self.output_root).is_dir():
+            self.statusBar().showMessage('โฟลเดอร์ผลลัพธ์: '+self.output_root)
+            return self.output_root
+        return self.change_output_root()
+
+    def change_output_root(self):
+        output=QFileDialog.getExistingDirectory(self,'เลือกโฟลเดอร์ผลลัพธ์ (นอกโฟลเดอร์ต้นฉบับ)',
+                                                self.output_root or self.settings.value('output_root',''))
+        if not output: return None
+        self.output_root=output; self.settings.setValue('output_root',output)
+        self.output_button.setToolTip('โฟลเดอร์ผลลัพธ์: '+output+' · คลิกเพื่อเลือกโฟลเดอร์อื่น')
+        self.statusBar().showMessage('โฟลเดอร์ผลลัพธ์: '+output)
+        return output
 
     def set_running(self,running):
         for widget in self.edit_actions+[self.tree,self.inspector,self.run_selected,self.run_all,self.retry,self.resume]: widget.setEnabled(not running)
@@ -748,14 +783,13 @@ class BatchWindow(QMainWindow):
         job_id=self.current_id; frame=self.frame.value(); output=None
         if save:
             if not self.confirm_reprocess([self.project.job(job_id)],frame): return
-            output=QFileDialog.getExistingDirectory(self,'Choose output root',self.settings.value('output_root',''))
+            output=self.require_output_root()
             if not output: return
-            self.settings.setValue('output_root',output)
         self.set_running(True)
-        self.statusBar().showMessage(f'Processing sticker {frame:02d}…')
+        self.statusBar().showMessage(f'กำลังประมวลผลสติกเกอร์ {frame:02d}…')
         self.worker=StickerWorker(self.project,job_id,frame,output)
         self.worker.completed.connect(lambda result:self.sticker_complete(job_id,frame,save,result))
-        self.worker.failed.connect(lambda message:QMessageBox.warning(self,'Sticker task',message))
+        self.worker.failed.connect(lambda message:QMessageBox.warning(self,'งานสติกเกอร์',thai_message(message)))
         self.worker.finished.connect(lambda:self.set_running(False)); self.worker.start()
 
     def confirm_reprocess(self,jobs,frame=None):
@@ -765,10 +799,10 @@ class BatchWindow(QMainWindow):
             manual=[str(i) for i in frames if self.project.is_manual(job,i)]
             if manual: affected.append(f'{Path(job.source).name}: '+', '.join(manual))
         if not affected: return True
-        message=('These stickers contain manual edits:\n'+'\n'.join(affected)+
-                 '\n\nReprocess renders from the sheet and does not replay manual edits. '
-                 'Previous files and pair references remain in revision history. Continue?')
-        return QMessageBox.question(self,'Manual edits before reprocess',message,
+        message=('สติกเกอร์เหล่านี้มีการแก้ด้วยมือ:\n'+'\n'.join(affected)+
+                 '\n\nการประมวลผลใหม่จะสร้างภาพจากชีตอีกครั้ง และไม่นำงานแก้ด้วยมือกลับมาใส่ '
+                 'ไฟล์เดิมยังอยู่ในประวัติการแก้ไข ทำต่อหรือไม่?')
+        return QMessageBox.question(self,'มีงานแก้ด้วยมือก่อนประมวลผลใหม่',message,
                                     QMessageBox.Yes|QMessageBox.No,QMessageBox.No)==QMessageBox.Yes
 
     def compare_history(self):
@@ -776,19 +810,19 @@ class BatchWindow(QMainWindow):
         job=self.project.job(self.current_id); frame=self.frame.value()
         records=[r for r in reversed(job.history) if r['frame']==frame]
         if not records or frame>len(job.outputs):
-            self.statusBar().showMessage('No saved revision history for this sticker yet.'); return
-        labels=[f'{i+1}: '+('Manual edit' if r['manual'] else 'Engine result')+' · '+Path(r['output']).parent.name for i,r in enumerate(records)]
-        chosen,ok=QInputDialog.getItem(self,'Revision history','Compare an earlier revision with current result',labels,0,False)
+            self.statusBar().showMessage('สติกเกอร์นี้ยังไม่มีประวัติการแก้ไข'); return
+        labels=[revision_label(i,r) for i,r in enumerate(records)]
+        chosen,ok=QInputDialog.getItem(self,'ประวัติการแก้ไข','เลือกฉบับก่อนหน้าเพื่อเทียบกับผลปัจจุบัน',labels,0,False)
         if not ok: return
         try:
             from PIL import Image
             import numpy as np
             from .sticker_task_ui import ComparisonDialog
             old=records[labels.index(chosen)]['output']
-            if not Path(old).is_file(): raise ValueError('Historical output is missing; restore its original folder.')
+            if not Path(old).is_file(): raise ValueError('ไม่พบไฟล์ฉบับเก่า ให้นำโฟลเดอร์เดิมกลับมาก่อน')
             with Image.open(job.outputs[frame-1]) as im: current=np.array(im.convert('RGBA'))
-            ComparisonDialog(current,old,frame,self,('history','Earlier revision versus current saved result')).exec()
-        except (ValueError,OSError) as exc: QMessageBox.warning(self,'Revision history',str(exc))
+            ComparisonDialog(current,old,frame,self,('history','ฉบับก่อนหน้าเทียบกับผลที่บันทึกปัจจุบัน')).exec()
+        except (ValueError,OSError) as exc: QMessageBox.warning(self,'ประวัติการแก้ไข',thai_message(str(exc)))
 
     def inspect_sheet(self):
         if not self.current_id: return
@@ -797,24 +831,31 @@ class BatchWindow(QMainWindow):
             dialog=PreflightDialog(self.project,self.current_id,self)
             if dialog.exec():
                 job=self.project.job(self.current_id); job.expected_count=dialog.expected.value()
+                if dialog.switch_to_unframed:
+                    # A sheet override, so other sheets keep their mode. The
+                    # Grid inspection is not recorded: it no longer applies.
+                    self.project.update([job.id],{'analysis_mode':'unframed'})
+                    self.mark_dirty(); self.refresh_tree(); self.refresh_properties()
+                    self.statusBar().showMessage('เปลี่ยนชีตนี้เป็นแบบไม่มีกรอบแล้ว')
+                    return self.inspect_sheet()
                 from .sheet_preflight import preflight_signature
                 job.preflight_signature=preflight_signature(self.project,job)
                 job.preflight_mask_sha256=dialog.report.get('mask_sha256','')
                 self.mark_dirty()
                 if dialog.selected_frame is not None:
                     self.frame.setValue(dialog.selected_frame); self.start_sticker(False)
-        except (ValueError,OSError) as exc: QMessageBox.warning(self,'Sheet inspection',str(exc))
+        except (ValueError,OSError) as exc: QMessageBox.warning(self,'ตรวจชีต',thai_message(str(exc)))
 
     def scoped_cleanup(self):
         if not self.current_id or not self.frame.value():
-            self.statusBar().showMessage('Select a sticker number before defining allowed-delete areas.'); return
+            self.statusBar().showMessage('เลือกหมายเลขสติกเกอร์ก่อนกำหนดพื้นที่ที่อนุญาตให้ลบ'); return
         from .workflow_ui import CleanupDialog
         try:
             dialog=CleanupDialog(self.project,self.current_id,self.frame.value(),self)
             if dialog.exec():
                 self.project.update([self.current_id],{'scoped_cleanup':dialog.result_rules},self.frame.value())
                 self.mark_dirty(); self.refresh_tree(); self.refresh_properties(); self.update_result_note()
-        except (ValueError,OSError) as exc: QMessageBox.warning(self,'Scoped cleanup',str(exc))
+        except (ValueError,OSError) as exc: QMessageBox.warning(self,'ลบสีกรอบเฉพาะพื้นที่',thai_message(str(exc)))
 
     def edit_sticker_pixels(self):
         if self.worker and self.worker.isRunning(): return
@@ -833,28 +874,39 @@ class BatchWindow(QMainWindow):
                 if not accepted or not dialog.navigation: break
                 frame+=dialog.navigation; self.frame.setValue(frame)
             self.show_results(); self.refresh_properties()
-            self.statusBar().showMessage('Review the latest images, then save project.')
-        except (OSError,ValueError) as exc: QMessageBox.warning(self,'Sticker editor',str(exc))
+            self.statusBar().showMessage('ตรวจภาพล่าสุด แล้วบันทึกโปรเจกต์')
+        except (OSError,ValueError) as exc: QMessageBox.warning(self,'แก้ไขภาพ',thai_message(str(exc)))
 
     def edit_result(self,frame):
         if self.output_view.currentData()=='cut':
             self.output_view.setCurrentIndex(self.output_view.findData('canvas'))
-            self.statusBar().showMessage('Editing the prepared revision; its Cut artwork pair will be regenerated when saved.')
+            self.statusBar().showMessage('กำลังแก้ภาพพร้อมใช้ ภาพตัดตามรูปที่คู่กันจะสร้างใหม่เมื่อบันทึก')
         self.frame.setValue(frame); self.edit_sticker_pixels()
 
     def review_result(self,frame,state):
         if self.worker and self.worker.isRunning(): return
-        self.perform(lambda:self.project.set_review(self.current_id,frame,state)); self.update_result_note()
+        ok=self.perform(lambda:self.project.set_review(self.current_id,frame,state)); self.update_result_note()
+        if ok:
+            label={'APPROVED':'อนุมัติ','NEEDS_FIX':'ต้องแก้','UNREVIEWED':'ยังไม่ตรวจ'}.get(state,state)
+            self.statusBar().showMessage(f'สติกเกอร์ {frame:02d}: {label} · บันทึกโปรเจกต์เพื่อเก็บสถานะการตรวจ')
 
     def export_results(self):
-        from .review_export import export_reviewed
-        output=QFileDialog.getExistingDirectory(self,'Export current approved PNG collection')
+        from .review_export import export_reviewed, reviewed_rows
+        # Check readiness before asking for a folder, so a blocked export is
+        # reported immediately with what is left to review.
+        try: count=len(reviewed_rows(self.project))
+        except (ValueError,OSError) as exc:
+            pending=sum(1 for job in self.project.jobs if job.enabled
+                        for frame in range(1,len(job.outputs)+1) if self.project.review_state(job,frame)!='APPROVED')
+            detail=f'\n\nสติกเกอร์ที่ยังไม่อนุมัติ: {pending} ดวง' if pending else ''
+            QMessageBox.warning(self,'ยังส่งออกไม่ได้',thai_message(str(exc))+detail); return
+        output=QFileDialog.getExistingDirectory(self,f'ส่งออก PNG ที่อนุมัติ {count} คู่ — เลือกโฟลเดอร์')
         if not output: return
         try:
             result=export_reviewed(self.project,output)
-            self.statusBar().showMessage('Reviewed PNGs exported: '+str(result))
+            self.statusBar().showMessage('ส่งออก PNG ที่อนุมัติแล้ว: '+str(result))
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(result)))
-        except (ValueError,OSError) as exc: QMessageBox.warning(self,'Export blocked',str(exc))
+        except (ValueError,OSError) as exc: QMessageBox.warning(self,'ยังส่งออกไม่ได้',thai_message(str(exc)))
 
     def prepare_canvas(self):
         from .canvas_ui import CanvasDialog
@@ -863,58 +915,58 @@ class BatchWindow(QMainWindow):
         if self.current_id:
             job=self.project.job(self.current_id); frame=self.frame.value()
             if 1<=frame<=len(job.outputs):
-                label='Current sticker' if job.status=='COMPLETED' else f'Current sticker · previous ({job.status})'
+                label='สติกเกอร์ที่เลือก' if job.status=='COMPLETED' else f'สติกเกอร์ที่เลือก · ผลครั้งก่อน ({status_text(job.status)})'
                 groups[label]=[job.outputs[frame-1]]
                 if job.status!='COMPLETED': previous_scopes[label]=job.status
         selected=set(self.selected_ids())
-        for scope,jobs in (('Selected sheets',[j for j in self.project.jobs if j.id in selected]),
-                           ('All enabled sheets',[j for j in self.project.jobs if j.enabled])):
+        for scope,jobs in (('ชีตที่เลือก',[j for j in self.project.jobs if j.id in selected]),
+                           ('ทุกชีตที่เปิดใช้งาน',[j for j in self.project.jobs if j.enabled])):
             current=[p for job in jobs if job.status=='COMPLETED' for p in job.outputs]
             previous=[p for job in jobs if job.status!='COMPLETED' for p in job.outputs]
-            if current: groups[f'{scope} · current results']=current
+            if current: groups[f'{scope} · ผลปัจจุบัน']=current
             if previous:
-                label=f'{scope} · previous results'
+                label=f'{scope} · ผลครั้งก่อน'
                 groups[label]=previous
-                previous_scopes[label]=', '.join(sorted({job.status for job in jobs if job.status!='COMPLETED' and job.outputs}))
+                previous_scopes[label]=', '.join(sorted({status_text(job.status) for job in jobs if job.status!='COMPLETED' and job.outputs}))
         if not groups:
-            QMessageBox.information(self,'Prepare canvas','Run a sheet first to create stickers.'); return
+            QMessageBox.information(self,'เตรียมผืนภาพ','ประมวลผลชีตก่อนเพื่อสร้างสติกเกอร์'); return
         CanvasDialog(groups,self,previous_scopes=previous_scopes).exec()
 
     def sticker_complete(self,job_id,frame,save,result):
         if save:
             try: self.project.apply_sticker(job_id,frame,result)
-            except ValueError as exc: QMessageBox.warning(self,'Cannot apply result',str(exc)); return
+            except ValueError as exc: QMessageBox.warning(self,'ใช้ผลลัพธ์ไม่ได้',thai_message(str(exc))); return
             self.mark_dirty(); self.refresh_tree(); self.refresh_properties(); self.show_results()
             self.tabs.setCurrentIndex(1)
-            self.statusBar().showMessage(f'Sticker {frame:02d} updated. Other output files preserved. Save the project to keep references.')
+            self.statusBar().showMessage(f'อัปเดตสติกเกอร์ {frame:02d} แล้ว ไฟล์ผลลัพธ์อื่นยังอยู่ บันทึกโปรเจกต์เพื่อเก็บการอ้างอิง')
         else:
             from .sticker_task_ui import ComparisonDialog
             outputs=self.project.job(job_id).outputs
             previous=outputs[frame-1] if frame<=len(outputs) else None
-            self.statusBar().showMessage('Preview: '+result.get('background_decision',('','Ready'))[1])
+            self.statusBar().showMessage('ตัวอย่าง: '+thai_message(result.get('background_decision',('','พร้อม'))[1]))
             ComparisonDialog(result['rgba'],previous,frame,self,result.get('background_decision'),crop_preview=result).exec()
 
     def cancel_run(self):
-        if self.worker: self.worker.cancel.set(); self.cancel.setEnabled(False); self.statusBar().showMessage('Stopping new work; active sheets finish safely and their results are retained.')
+        if self.worker: self.worker.cancel.set(); self.cancel.setEnabled(False); self.statusBar().showMessage('หยุดเริ่มงานใหม่แล้ว ชีตที่กำลังทำจะทำจนเสร็จและเก็บผลไว้')
 
     def on_progress(self,job_id,status,message):
         self.project.job(job_id).status=status
-        self.log.appendPlainText(f'{Path(self.project.job(job_id).source).name} · {status} · {message}')
-        self.refresh_tree(); self.statusBar().showMessage(message)
+        self.log.appendPlainText(f'{time.strftime("%H:%M:%S")} · {Path(self.project.job(job_id).source).name} · {status_text(status)} · {thai_message(message)}')
+        self.refresh_tree(); self.statusBar().showMessage(thai_message(message))
 
     def on_complete(self,outcomes):
         self.project.apply_outcomes(outcomes)
         self.mark_dirty(); self.refresh_tree(); self.refresh_properties(); self.show_results(); self.tabs.setCurrentIndex(1)
-        self.statusBar().showMessage('Batch finished. Inspect results, then save the project.')
+        self.statusBar().showMessage('ประมวลผลเสร็จแล้ว ตรวจผลลัพธ์ แล้วบันทึกโปรเจกต์')
 
     def batch_failed(self,message):
         for job in self.project.jobs:
             if job.status in ('RUNNING','QUEUED'): job.status='FAILED'; job.error=message
         self.refresh_tree(); self.mark_dirty()
-        QMessageBox.warning(self,'Batch failed',message)
+        QMessageBox.warning(self,'ประมวลผลล้มเหลว',thai_message(message))
 
     def closeEvent(self,event):
         if self.worker and self.worker.isRunning():
-            self.statusBar().showMessage('Cancel or wait for the running batch before closing.'); event.ignore(); return
+            self.statusBar().showMessage('ยกเลิกหรือรอให้การประมวลผลเสร็จก่อนปิดโปรแกรม'); event.ignore(); return
         if not self.may_discard(): event.ignore(); return
         self.settings.setValue('splitter',self.splitter.saveState()); self.settings.setValue('geometry',self.saveGeometry()); event.accept()

@@ -27,7 +27,7 @@ def test_folder_import_previews_and_skips_output_folder(tmp_path,monkeypatch):
         {'path':source,'duplicate':False,'bytes':source.stat().st_size},
         {'path':output,'duplicate':False,'bytes':output.stat().st_size}],())
     assert dialog.selected_paths()==[str(source.resolve())]
-    assert 'output folder' in dialog.tree.topLevelItem(1).text(1)
+    assert 'โฟลเดอร์ผลลัพธ์' in dialog.tree.topLevelItem(1).text(1)
     dialog.tree.topLevelItem(1).setCheckState(0,Qt.Checked)
     assert len(dialog.selected_paths())==2
     dialog.close()
@@ -62,7 +62,7 @@ def test_canvas_previous_results_require_opt_in(tmp_path,monkeypatch):
     dialog=CanvasDialog({'Previous results':[str(source)]},previous_scopes={'Previous results':'FAILED'})
     dialog.update_preview()
     assert not dialog.export_button.isEnabled()
-    assert 'Previous results (FAILED)' in dialog.status.text()
+    assert 'ผลครั้งก่อน (FAILED)' in dialog.status.text()
     warnings=[]
     monkeypatch.setattr(QMessageBox,'warning',lambda *a,**k:warnings.append(a))
     monkeypatch.setattr(QFileDialog,'getExistingDirectory',lambda *a,**k:pytest.fail('Picker opened before opt-in'))
@@ -90,9 +90,9 @@ def test_prepare_canvas_separates_current_and_previous_sheets(tmp_path,monkeypat
     monkeypatch.setattr('line_sticker_pipeline.canvas_ui.CanvasDialog',FakeCanvasDialog)
     window.prepare_canvas()
     groups,previous=captured[0]
-    assert groups['Selected sheets · current results']==[str(tmp_path/'current.png')]
-    assert groups['Selected sheets · previous results']==[str(tmp_path/'old.png')]
-    assert previous['Selected sheets · previous results']=='FAILED'
+    assert groups['ชีตที่เลือก · ผลปัจจุบัน']==[str(tmp_path/'current.png')]
+    assert groups['ชีตที่เลือก · ผลครั้งก่อน']==[str(tmp_path/'old.png')]
+    assert previous['ชีตที่เลือก · ผลครั้งก่อน']=='ล้มเหลว'
     assert 'Selected sheets · current results' not in previous
     window.dirty=False; window.close(); app.processEvents()
 

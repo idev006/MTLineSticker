@@ -39,7 +39,7 @@ def test_preview_risk_overlay_toggle_and_origin(tmp_path):
     report=crop_risk(image,(5,5,10,10))
     preview={'source_frame':image[2:18,2:18].copy(),'source_origin':(2,2),'crop_bounds':(3,3,10,10),'crop_risk':report}
     d=ComparisonDialog(image,None,1,crop_preview=preview)
-    assert '36 opaque pixels' in d.risk_note.text()
+    assert 'พิกเซลทึบ 36 จุด' in d.risk_note.text()
     bounds=d.risk_overlay.path().boundingRect();assert bounds.left()>=3 and bounds.right()<=14
     d.risk_toggle.setChecked(False);assert not d.risk_overlay.isVisible()
     d.risk_toggle.setChecked(True);assert d.risk_overlay.isVisible()

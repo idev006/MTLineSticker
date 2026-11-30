@@ -37,7 +37,7 @@ def test_haze_controls_require_explicit_auto_opt_in():
         assert form.values()['alpha_haze_guard'] == 4
     form.inputs['background_mode'].setCurrentIndex(form.inputs['background_mode'].findData('auto'))
     assert form.inputs['alpha_haze_threshold'].isEnabled()
-    assert 'Protect' in form.inputs['alpha_haze_cleanup'].toolTip()
+    assert 'การป้องกัน' in form.inputs['alpha_haze_cleanup'].toolTip()
     form.close()
 
 
@@ -52,10 +52,11 @@ def test_haze_preview_reports_evidence_without_visual_pass_claim():
     text = dialog.haze_note.text()
     assert dialog.haze_note.wordWrap()
     assert 'REVIEW_REQUIRED' in text
-    assert 'Possible haze: 400 px' in text
-    assert 'Removed: 300 px' in text
-    assert 'Remaining low alpha: 100 px' in text
-    assert report['warning'] in text
-    assert 'Compare source pixels' in text
+    assert 'อาจเป็นฝ้า: 400 px' in text
+    assert 'ลบแล้ว: 300 px' in text
+    assert 'ความทึบต่ำที่เหลือ: 100 px' in text
+    from line_sticker_pipeline.thai_ui import thai_message
+    assert thai_message(report['warning']) in text
+    assert 'เทียบพิกเซลต้นฉบับ' in text
     assert dialog.source_compare.isEnabled()
     dialog.close()
