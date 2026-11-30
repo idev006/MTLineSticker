@@ -9,7 +9,7 @@ def main(argv=None):
     parser.add_argument('output')
     parser.add_argument('--workers',type=int)
     parser.add_argument('--save-project',help='Write updated project state to this path')
-    parser.add_argument('--resume',action='store_true',help='Run enabled pending/failed/stale sheets only')
+    parser.add_argument('--resume',action='store_true',help='Run enabled READY, STALE, CANCELLED or INTERRUPTED sheets; skip FAILED and COMPLETED')
     args=parser.parse_args(argv)
     try:
         project=BatchProject.load(args.project)

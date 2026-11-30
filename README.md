@@ -5,6 +5,7 @@ The Desktop now opens a resizable batch workbench with independent sheet setting
 Windows quick start: use `Install.bat` once, then `Start.bat`. Setup requires Python Install Manager (`py`) and a compatible 64-bit Python 3.11+ runtime. Developer helper launchers live under `tools/launchers/`.
 Input: sheets containing multiple framed LINE stickers. Primary output: individually validated transparent PNG stickers. Use the existing repository-root `.venv` for all Python commands; scripts do not create `engine/.venv`.
 Current instructions: [Thai manual](docs/user/USER_MANUAL_TH.md). Development additions: sheet preflight/count checks, scoped color deletion, linked source/result comparison, revision history, and safe sheet-level cancel/resume. The published 0.3.1 ZIP predates these additions.
+For another developer or AI taking over the Desktop application, start with the [AI development handoff](AI_HANDOFF.md).
 In the current source workspace, Run selected processes highlighted enabled sheets, while Run all processes every enabled sheet, including completed sheets. Retry failed and Resume pending cover different states. Reviewed export requires completed sheets and approval of their current PNGs. Add folder previews recursive scan results before import, and Prepare canvas requires explicit opt-in for retained results from an earlier run.
 See [user guide](docs/project/STUDIO_USER_GUIDE.md), [requirements](docs/project/STUDIO_REQUIREMENTS.md), and [Kanban](docs/project/STUDIO_KANBAN.md).
 
