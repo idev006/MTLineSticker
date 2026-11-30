@@ -176,11 +176,12 @@ class SettingsForm(QWidget):
                'inner_border_crop':'Linked fixed border inset (px)','fit_margin':'Canvas margin (px)',
                'remove_printed_frame':'Remove printed color frame', 'remove_frame_numbers':'Remove detached corner badge / number',
                'clean_edge_strength':'Clean white edge (%) · 0 = off',
-               'clean_edge_radius':'Clean edge radius (source px)'}
+               'clean_edge_radius':'Clean edge radius (source px)',
+               'unframed_edge_unmix':'Unframed: remove sheet-color fringe from edges'}
         for key,title in names.items():
             section=('Background' if key in ('background_mode','bg_tolerance','bg_softness','alpha_haze_cleanup','alpha_haze_threshold','alpha_haze_guard') else
                      'Analysis / AI' if key in ('analysis_mode','ai_mode') else
-                     'Canvas / edges' if key in ('fit_margin','clean_edge_strength','clean_edge_radius') else
+                     'Canvas / edges' if key in ('fit_margin','clean_edge_strength','clean_edge_radius','unframed_edge_unmix') else
                      'Frame cleanup' if key in ('frame_hue_tolerance','frame_cleanup_band','remove_printed_frame','remove_frame_numbers') else 'Crop')
             layout=forms[section]
             label=QLabel(title); self.labels[key]=(label,title)
@@ -202,7 +203,7 @@ class SettingsForm(QWidget):
                 control=QComboBox()
                 for text,value in [('Measured inner edge (recommended)','inner_edge'),('Inner edge + connected frame cleanup','inner_connected'),('Fixed inset only','fixed_inset'),('Legacy color removal (caution)','legacy_color')]: control.addItem(text,value)
                 control.currentIndexChanged.connect(lambda _:self.emit_change('frame_cut_method',self.inputs['frame_cut_method'].currentData()))
-            elif key in ('remove_frame_numbers','remove_printed_frame','crop_separate_sides','alpha_haze_cleanup'):
+            elif key in ('remove_frame_numbers','remove_printed_frame','crop_separate_sides','alpha_haze_cleanup','unframed_edge_unmix'):
                 control=QCheckBox(); control.toggled.connect(lambda value,k=key:self.emit_change(k,value))
             else:
                 low,high={'alpha_haze_threshold':(1,96),'alpha_haze_guard':(1,12),
@@ -221,6 +222,8 @@ class SettingsForm(QWidget):
                 control.setToolTip('Legacy method only. Matching-color artwork near the edge may be damaged. Prefer measured inner edge and inspect the preview.')
             elif key=='remove_frame_numbers':
                 control.setToolTip('Explicitly remove a small detached badge anchored at the top-left corner. Preview first if artwork also occupies that corner.')
+            elif key=='unframed_edge_unmix':
+                control.setToolTip('Unframed sheets on a flat background only. Edge pixels blended with the sheet color (for example a pink rim from a magenta sheet) get the sheet color removed and matching transparency. Only a 3 px band at the silhouette edge can change, and artwork close to the sheet color is left alone. Turn off for a sheet if its edge artwork looks thinned; review on white, green and dark.')
             elif key.startswith('alpha_haze_'):
                 control.setToolTip('Auto mode only. Remove possible faint haze connected to the crop boundary, while retaining a band around stronger artwork. Detached translucent artwork may also be removed. Use Protect and Compare source pixels before accepting the result; this does not certify a clean background.')
 
@@ -258,6 +261,7 @@ class SettingsForm(QWidget):
         active=self.inputs['background_mode'].currentData()!='keep'
         for key in ('bg_tolerance','bg_softness','clean_edge_strength','clean_edge_radius','remove_frame_numbers'):
             self.inputs[key].setEnabled(active and (key!='clean_edge_radius' or self.inputs['clean_edge_strength'].value()>0))
+        self.inputs['unframed_edge_unmix'].setEnabled(self.inputs['analysis_mode'].currentData()=='unframed')
         haze_active=self.inputs['background_mode'].currentData()=='auto'
         self.inputs['alpha_haze_cleanup'].setEnabled(haze_active)
         for key in ('alpha_haze_threshold','alpha_haze_guard'):

@@ -71,7 +71,11 @@ class BatchProject:
         return result
 
     def render_key(self,job,frame):
-        value={'source':job.source_hash,'config':asdict(self.effective(job,frame))}
+        config=asdict(self.effective(job,frame))
+        # Edge unmix only changes Unframed output; keep grid keys (and their
+        # reviews) unchanged from before the setting existed.
+        if config['analysis_mode']!='unframed': config.pop('unframed_edge_unmix')
+        value={'source':job.source_hash,'config':config}
         return hashlib.sha256(json.dumps(value,sort_keys=True).encode()).hexdigest()
 
     def add_files(self, paths):

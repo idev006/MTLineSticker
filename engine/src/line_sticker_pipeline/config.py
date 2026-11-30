@@ -104,6 +104,7 @@ class StudioConfig:
             payload['engine'].setdefault('remove_printed_frame', True)
             payload['engine'].setdefault('clean_edge_strength', 0)
             payload['engine'].setdefault('clean_edge_radius', 2)
+            payload['engine'].setdefault('unframed_edge_unmix', True)
         for name, model in (('engine', EngineConfig), ('pipeline', PipelineOptions)):
             values = payload[name]
             if not isinstance(values, dict) or set(values) != set(asdict(model())):

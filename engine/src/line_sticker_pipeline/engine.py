@@ -56,6 +56,9 @@ class EngineConfig:
     clean_edge_radius: int = 2
     background_guidance: list = field(default_factory=list)
     scoped_cleanup: list = field(default_factory=list)
+    # Unframed flat-background sheets: decontaminate the background colour from
+    # the hard mask edge (e.g. a pink rim from a magenta sheet). Default on.
+    unframed_edge_unmix: bool = True
 
 
 class StickerEngine:
@@ -86,6 +89,8 @@ class StickerEngine:
         validate_rules(self.config.scoped_cleanup)
         from .background_mode import MODES
         if self.config.background_mode not in MODES: raise ValueError('Invalid background mode')
+        if type(self.config.unframed_edge_unmix) is not bool:
+            raise ValueError('Unframed edge unmix must be on or off')
         if self.config.output_mode not in ('frame_crop', 'line_sticker'):
             raise ValueError('invalid output mode')
         if self.config.inner_border_crop < 0 or self.config.bg_tolerance < 0 or self.config.bg_softness < 0:
@@ -191,14 +196,12 @@ class StickerEngine:
             config = renderer.config
             crop_x,crop_y,crop_w,crop_h = renderer.crop_rect(image,(x,y,w,h))
             crop = image[crop_y:crop_y+crop_h, crop_x:crop_x+crop_w].copy()
+            edge_unmix_pixels = 0
             if unframed_masks is not None:
-                mask = unframed_masks[order-1]
-                if crop.shape[2] == 3:
-                    crop = cv2.cvtColor(crop, cv2.COLOR_BGR2BGRA)
-                crop[..., 3] = cv2.bitwise_and(crop[..., 3], mask)
-                # Hidden source RGB can contain bright sheet debris. Clear it
-                # wherever the silhouette mask makes a pixel transparent.
-                crop[crop[..., 3] == 0, :3] = 0
+                from .edge_unmix import apply_unframed_mask
+                crop, edge_unmix_pixels = apply_unframed_mask(
+                    crop, unframed_masks[order-1], analysis_report.get('background_rgb'),
+                    config.unframed_edge_unmix)
             out_name = f'{idx:02d}.png'
             out_path = output_dir / out_name
             if config.output_mode == 'frame_crop':
@@ -236,6 +239,7 @@ class StickerEngine:
                 'detached_frame_pixels_removed': getattr(renderer,'detached_frame_pixels_removed',0),
                 'background_decision': getattr(renderer,'background_decision',('preserve','Frame crop')),
                 'haze_report': getattr(renderer,'haze_report',None),
+                'edge_unmix_pixels': edge_unmix_pixels,
                 'index': idx, 'frame_order': order,
                 'frame_rect': [int(x), int(y), int(w), int(h)],
                 'frame_inferred': (x,y,w,h) in inferred_set,

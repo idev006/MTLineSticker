@@ -9,9 +9,13 @@ from .engine import StickerEngine, read_color_image, sha256_file
 def preflight_signature(project, job) -> str:
     """Fingerprint the inspected source identity, count and effective settings."""
     from dataclasses import asdict
+    def settings(config):
+        # Edge unmix happens after segmentation, so it cannot change what
+        # Inspect showed; leave it out so toggling it never forces re-Inspect.
+        values=asdict(config); values.pop('unframed_edge_unmix'); return values
     payload={'source_sha256':job.source_hash,'expected_count':job.expected_count,
-             'sheet':asdict(project.effective(job)),
-             'stickers':{key:asdict(project.effective(job,int(key))) for key in sorted(job.frames,key=int)}}
+             'sheet':settings(project.effective(job)),
+             'stickers':{key:settings(project.effective(job,int(key))) for key in sorted(job.frames,key=int)}}
     return hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(',',':')).encode('utf-8')).hexdigest()
 
 

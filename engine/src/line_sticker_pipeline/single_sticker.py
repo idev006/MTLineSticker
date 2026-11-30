@@ -34,9 +34,8 @@ def preview_sticker(project,job_id,frame,should_cancel=None):
     fx,fy,fw,fh=rects[frame-1]
     crop=image[y:y+h,x:x+w].copy()
     if masks is not None:
-        if crop.shape[2]==3: crop=cv2.cvtColor(crop,cv2.COLOR_BGR2BGRA)
-        crop[...,3]=cv2.bitwise_and(crop[...,3],masks[frame-1])
-        crop[crop[...,3]==0,:3]=0
+        from .edge_unmix import apply_unframed_mask
+        crop,_=apply_unframed_mask(crop,masks[frame-1],analysis.get('background_rgb'),config.unframed_edge_unmix)
     artwork, source_bg=engine._render_frame_artwork(
         crop,job.source_hash,frame,[x,y,w,h],image[fy:fy+fh,fx:fx+fw])
     rgba=engine.fit_to_canvas(
