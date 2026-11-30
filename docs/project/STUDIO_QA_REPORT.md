@@ -588,3 +588,22 @@ Verification:
 - Visual: before/after prepared images for sheet 1 #02, sheet 5 #07 and sheet 3 #04 were reviewed on white, green and dark, plus 2× zooms on white and dark (`output/fringe-investigation-20261130/`). The pink rim is gone, and the outline and artwork remain intact.
 
 Limits: sheet 5 #07 still has magenta lines inside an enclosed gap near the left arm. That is background trapped inside the silhouette, not an edge fringe, and edge unmix does not change it. Artwork that is very thin and meets the edge with a colour on the white–background line could still be lightened; turn the switch off for that sheet. Not all 40 outputs were inspected at full size, and this is not artwork approval.
+
+## 2026-11-30 — Unframed: enclosed background pockets and closing refill
+
+Diagnosis (คุณย่าของเรา No.1 sheet 5 #07): a magenta pocket fully enclosed by the white outlines of the hair, star and fist. RGB Unframed segmentation flood-fills near-background (≤72) only from the sheet border. Enclosed areas lost only their exact-colour pixels (≤16), and the later 5×5 closing refilled narrow necks and 1 px strands. The seal step also deliberately excludes background pixels next to strong artwork from the flood. The result was opaque magenta specks and lines inside pockets and in narrow concave edges. A naive "remove enclosed sheet-colour regions" rule would also erase near-magenta captions (เอนหลัง พัก สักหน่อย, ZZZ, ไม่เป็นไร). Measured on the real sheets: pockets are 83–94% exact colour with median distance 6–11; caption letters are 4–30% exact with median 21–39.
+
+Change (`unframed_detection.py`):
+- A near-background component not touching the border is a pocket only if it has ≥30 exact-colour pixels, ≥60% exact colour and median distance ≤16.
+- Pockets are background.
+- After closing, foreground excludes exterior near-background, pockets, and exact-colour pixels joined to either. Isolated exact-colour pinholes inside artwork keep the closing refill.
+- The report adds `enclosed_background_pixels`, `enclosed_background_refill_prevented` and `background_refill_prevented`.
+- Masks change, so a project inspected before this change is blocked at Run by the existing mask-hash gate until the sheet is inspected again.
+
+Verification:
+- New `test_enclosed_sheet_colour_pocket_is_removed_but_near_colour_caption_kept`: pocket bodies and a 2 px neck become transparent, while shaded near-magenta caption bars with exact-colour specks stay (>99%). It fails on the previous segmentation code and passes now. `test_unframed_detection.py`: **12 passed**.
+- Full: `.venv\Scripts\python.exe -m pytest engine/tests -q` — **383 passed, 10 skipped in 107.16 s**.
+- Real Batch from `G:\My Drive\tee\MT-LINESTICKERS\คุณย่าของเรา No.1` into ignored `results/Grandma-No1-20261130-pockets/`: 5/5 COMPLETED, 8 regions per sheet, status ok, sources unchanged. Against the edge-unmix run, 682 opaque cut pixels across all 40 stickers became transparent (largest: sheet 5 #07 with 134 and #08 with 92). 175 of them are pocket rim blends that edge unmix now softens; the rest are sheet colour. Exact-colour pixels left in masks are mainly the near-magenta captions in sheet 2 #02/#08 and sheet 4 #05, kept on purpose.
+- Visual: sheet 5 #07, #08, #03 and sheet 2 #06 were compared on white and dark across three runs (before fixes / edge unmix / pockets) in `output/pocket-investigation-20261130/pocket_real_zoom.png`. The magenta specks and pocket rims are gone; captions and artwork are unchanged at zoom scale.
+
+Limits: thresholds are calibrated on one set with a magenta sheet. A caption printed in the exact sheet colour with flat fill would be treated as a pocket and removed, so check captions after Run. Not all 40 outputs were inspected at full size, and this is not artwork approval.

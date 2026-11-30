@@ -147,3 +147,46 @@ def test_unframed_preflight_uses_same_overlap_threshold():
     substantial = geometry_report(image, [(10, 10, 200, 150), (150, 10, 200, 150)], config, unframed=True)
     assert not any('overlapping detected frames' in warning for warning in slight['warnings'])
     assert any('overlapping detected frames' in warning for warning in substantial['warnings'])
+
+
+def _pocket_sheet():
+    """Two white die-cut stickers on magenta; one encloses a sheet-colour pocket
+    with a thin neck, the other has a caption close to the sheet colour."""
+    import cv2 as _cv2
+    magenta = (136, 0, 229)  # BGR of (229, 0, 136)
+    sheet = np.full((300, 640, 3), magenta, np.uint8)
+    # Sticker A: white blob with an enclosed magenta pocket and a 2 px neck.
+    _cv2.rectangle(sheet, (30, 30), (270, 270), (255, 255, 255), -1)
+    _cv2.rectangle(sheet, (60, 60), (120, 240), (200, 120, 30), -1)
+    _cv2.rectangle(sheet, (150, 80), (190, 130), magenta, -1)        # pocket body
+    _cv2.rectangle(sheet, (169, 130), (170, 200), magenta, -1)       # thin neck
+    _cv2.rectangle(sheet, (150, 200), (190, 230), magenta, -1)       # second pocket body
+    # Sticker B: white blob with shaded near-magenta caption bars.
+    _cv2.rectangle(sheet, (340, 30), (610, 270), (255, 255, 255), -1)
+    for i, x in enumerate(range(370, 590, 40)):
+        bar = np.zeros((150, 20, 3), np.uint8)
+        shade = np.linspace(0, 1, 150)[:, None]
+        rgb = np.array([205, 30, 125]) * (1 - shade) + np.array([180, 10, 110]) * shade
+        bar[...] = rgb[..., None, :].repeat(20, axis=1)[..., ::-1].astype(np.uint8)
+        bar[60:66, 8:12] = magenta                                    # exact-colour specks in text
+        sheet[80:230, x:x + 20] = bar
+    return sheet
+
+
+def test_enclosed_sheet_colour_pocket_is_removed_but_near_colour_caption_kept():
+    sheet = _pocket_sheet()
+    rects, masks, report = detect_unframed_regions(sheet, 2)
+    assert report['status'] == 'ok' and report['region_count'] == 2
+    (ax, ay, _, _), mask_a = rects[0], masks[0]
+    (bx, by, _, _), mask_b = rects[1], masks[1]
+    # Pocket bodies and the thin neck are transparent (closing must not refill them).
+    assert not mask_a[100 - ay, 170 - ax] and not mask_a[215 - ay, 170 - ax]
+    assert not mask_a[165 - ay, 169 - ax] and not mask_a[165 - ay, 170 - ax]
+    assert report['enclosed_background_pixels'] > 2000
+    # White outline and blue artwork stay.
+    assert mask_a[50 - ay, 50 - ax] and mask_a[150 - ay, 90 - ax]
+    # Caption bars (mostly 16-72 from the sheet colour) stay, including their specks.
+    caption = mask_b[80 - by:230 - by, 370 - bx:590 - bx]
+    bars = np.zeros_like(caption, bool)
+    for x in range(0, 220, 40): bars[:, x:x + 20] = True
+    assert caption[bars].mean() > .99

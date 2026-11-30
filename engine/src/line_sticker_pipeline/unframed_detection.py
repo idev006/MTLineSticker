@@ -207,6 +207,37 @@ def _detect_alpha_regions(image, expected_count: int, uniformity: float):
     return rects, masks, report
 
 
+POCKET_MIN_CORE_PIXELS = 30
+POCKET_MIN_CORE_FRACTION = .6
+POCKET_MAX_MEDIAN_DELTA = 16
+
+
+def _enclosed_background_pockets(bg_labels, edge_labels, delta):
+    """Near-background regions not touching the sheet edge that are flat sheet colour.
+
+    A pocket between die-cut elements is almost entirely exact sheet colour
+    (measured 83-94% within 16, median 6-11). Caption text in a colour close to
+    the sheet stays artwork: it is mostly 16-72 away (measured 4-30% exact,
+    median 21-39), so it fails both the fraction and the median test.
+    """
+    count = int(bg_labels.max()) + 1
+    if count <= 1:
+        return np.zeros(delta.shape, bool)
+    flat = bg_labels.ravel()
+    area = np.bincount(flat, minlength=count)
+    core = np.bincount(flat[(delta <= 16).ravel()], minlength=count)
+    candidates = np.flatnonzero((core >= POCKET_MIN_CORE_PIXELS) & (core >= POCKET_MIN_CORE_FRACTION * area))
+    edge = set(int(v) for v in edge_labels)
+    pockets = []
+    for label in candidates:
+        if label == 0 or int(label) in edge:
+            continue
+        ys, xs = np.nonzero(bg_labels == label)
+        if np.median(delta[ys, xs]) <= POCKET_MAX_MEDIAN_DELTA:
+            pockets.append(int(label))
+    return np.isin(bg_labels, pockets) if pockets else np.zeros(delta.shape, bool)
+
+
 def detect_unframed_regions(image, expected_count: int = 0):
     """Return (rectangles, masks, diagnostics) for a flat-background sheet.
 
@@ -253,6 +284,8 @@ def detect_unframed_regions(image, expected_count: int = 0):
     # Exact/near-exact backdrop is background even when an outline encloses it;
     # this clears flat-color pockets between die-cut elements.
     connected_bg |= delta <= 16
+    pocket = _enclosed_background_pockets(bg_labels, edge_labels, delta)
+    connected_bg |= pocket
     raw_foreground = (~connected_bg).astype(np.uint8)
     # Closing may seal pinholes, but must not join two substantial stickers.
     closed_foreground = cv2.morphologyEx(raw_foreground, cv2.MORPH_CLOSE,
@@ -294,6 +327,18 @@ def detect_unframed_regions(image, expected_count: int = 0):
     else:
         foreground = closed_foreground
         cleanup = 'closed'
+    # Closing must not refill sheet background: exterior near-background,
+    # enclosed flat pockets, and exact sheet-colour pixels joined to either
+    # (e.g. 1 px strands beside a white outline that the seal step protected).
+    # Isolated exact-colour pinholes inside artwork keep the closing refill.
+    exterior = np.isin(bg_labels, edge_labels[edge_labels != 0])
+    known_bg = exterior | pocket
+    reach_count, reach = cv2.connectedComponents(((delta <= 16) | known_bg).astype(np.uint8), 8)
+    reach_labels = np.unique(reach[known_bg])
+    no_refill = np.isin(reach, reach_labels[reach_labels != 0])
+    pocket_pixels_restored = int(np.count_nonzero(foreground[pocket]))
+    background_refill_prevented = int(np.count_nonzero(foreground[no_refill]))
+    foreground = ((foreground > 0) & ~no_refill).astype(np.uint8)
     count, labels, stats, _ = cv2.connectedComponentsWithStats(foreground, 8)
     regions = []
     for label in range(1, count):
@@ -312,6 +357,9 @@ def detect_unframed_regions(image, expected_count: int = 0):
             'overlap': overlaps, 'areas': [a for _, _, a in regions],
             'ambiguous_background_pixels': ambiguous_pixels,
             'segmentation_cleanup': cleanup,
+            'enclosed_background_pixels': int(np.count_nonzero(pocket)),
+            'enclosed_background_refill_prevented': pocket_pixels_restored,
+            'background_refill_prevented': background_refill_prevented,
             'recovered_bridge_seams': recovered_seams}
     report['status']=analysis_status(report,expected_count)
     report['reason']=analysis_reason(report,expected_count)
