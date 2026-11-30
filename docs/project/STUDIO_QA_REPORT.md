@@ -692,3 +692,60 @@ Tests: drop-shadow regression test (fails on the previous detector); suggestion 
 - `README-TH.txt`: Thai menu and button names, corrected digit wording (0–9 are Arabic digits), pointer to the quick start, and a note that the 0.3.1 ZIP predates this work. `README.md` and `engine/README.md`: current input types, Thai Desktop, modules and evidence.
 - Kanban: dated section with done and open cards.
 - New `engine/tools/desktop_e2e.py` (with `desktop_e2e_steps.py`): the end-to-end driver, generalised to any folder of at least 5 unframed sheets and an expected count. The repo copy passed **26/26** on คุณย่าของเรา No.1 copies; it contains no machine-specific paths.
+
+## 2026-11-30 — User controls when Unframed cutting removes artwork
+
+The owner reported that cutting sometimes bites into sticker artwork. Before this change the only Unframed control was the edge-unmix switch. Segmentation thresholds were fixed, and the editor's restore brush could not bring back pixels that segmentation had already removed. Three controls were added:
+
+1. **Restore-from-source brush ("คืนจากต้นฉบับ").**
+   - The Engine now records the final artwork box in crop coordinates (`trim_box`, `artwork_box`). For each prepared output it writes `underlay/NN.png`: the unmasked crop, with the same box, scale and placement as the output (`render_underlay`, `canvas_geometry`). Single-sticker reprocess writes one too.
+   - `MaskSession.underlay` loads it and carries it into each revision (`underlay.png`). `PaintStroke(mode='source')` blends colour and opacity toward it, premultiplied.
+   - On a real No.2 output the underlay matched the output exactly where artwork is kept (median and p95 difference 0). Outputs made before this change have no underlay; the tool is disabled for them with an explanation.
+   - `underlay` was added to the folder names that Add folder treats as output.
+2. **Protect marks in Unframed segmentation.**
+   - `detect_unframed_regions(..., protect=[(x, y, r)])` forces discs (radius ≥ 4) to foreground after every background rule.
+   - `engine.unframed_options` collects protect marks from the sheet and every sticker override. It hashes the sheet file only when marks exist. All callers are wired: Run, Inspect, Preview/Reprocess, and the background picker via `engine.source_sha256`.
+   - `resolve_guidance` now places protect marks by sheet position in whichever crop contains them, instead of raising "Guidance crop changed". A protect mark can legitimately enlarge an Unframed region.
+3. **Per-sheet switches** `unframed_pocket_cleanup` and `unframed_shadow_rim` (default on).
+   - They are whole-sheet settings (`SHEET_SCOPED_CONFIG_FIELDS`), with preset migration, and are dropped from Grid render keys.
+   - They appear as checkboxes in the "แยกชีต / AI" tab, enabled only for Unframed sheets with the whole sheet targeted.
+   - Turning pockets off also stops the global exact-colour removal, so sheet-coloured artwork inside an outline stays.
+
+Tests: new `test_cut_controls.py` (10): pocket switch, protect mark, shadow switch, option collection, crop-change tolerance, validation and scope, underlay alignment, source brush incl. revision carry-over, disabled tool without an underlay, and form enablement. Stubs in `test_openrouter_client.py` and `test_unframed_pipeline_integration.py` now accept the new keywords; the Grid render-key test drops the new Unframed-only fields. Full suite **420 passed, 10 skipped** (see below); end-to-end on No.2 **26/26**. Manual section "เมื่อโปรแกรมตัดเนื้อสติกเกอร์หายไป" added; F1 regenerated.
+
+No specific bitten sticker was supplied, so the controls were verified on synthetic cases and on real No.2 outputs (alignment), not on a reported bite.
+
+## 2026-11-30 — Settings UX restructure (analysis, design, implementation)
+
+The owner asked to group the settings coherently and then to analyse, design, plan and implement it. The design, sources and group table are in `docs/architecture/SETTINGS_UX_DESIGN.md`. Sources: LINE Creators Market sticker guidelines, NN/g progressive disclosure, Moodle progressive-disclosure guidance.
+
+1. **Property panel** (`settings_layout.py`, `SettingsForm`):
+   - Four tabs in workflow order: ชีต / แยกตัวงาน / พื้นหลังและขอบ / ผลลัพธ์, replacing five mechanism tabs. The tab bar is narrower: 283 px vs 336 px with Windows fonts.
+   - Rows that do not apply to the sheet type are hidden (`QFormLayout.setRowVisible`). Grid-only rows are hidden for Unframed sheets and the reverse.
+   - Nine rarely changed settings sit behind one "แสดงค่าขั้นสูง" switch, remembered in QSettings. When hidden advanced values are set specifically for the target, a note under the tabs names them.
+   - "รูปแบบชีต" presets (ขอบขาวบนพื้นสี, ขอบขาวมีเงา, มีกรอบพิมพ์) write several whole-sheet values in one change. The control shows "กำหนดเอง" when the values match no preset and is disabled for sticker targets.
+   - The item panel shows counts of protect marks, background marks and scoped frame-colour rules.
+2. **Approve the whole sheet:**
+   - "อนุมัติทุกดวงในชีตนี้" approves the sheet's UNREVIEWED stickers after a confirmation.
+   - NEEDS_FIX is left unchanged. Technical-check failures are listed and stay unapproved.
+3. **Background marks in Unframed segmentation:**
+   - `detect_unframed_regions(..., background_seeds=…)` makes the clicked connected area of sheet colour or its shade (≤72 or k×bg, never >110) background. Protect marks still win.
+   - `unframed_options` collects same-sheet background marks.
+   - In Unframed mode `resolve_guidance(by_position=True)` places every same-sheet mark by sheet position instead of raising "Guidance crop changed". Grid keeps the raise, because its crops are fixed.
+   - Real check on คุณย่าของเรา No.2 sheet 5 (copy): seeding the 5 enclosed shaded pockets left by the rules removed 7,160 px. No confident-foreground pixel was removed, the status stayed ok with 8 regions, and captions and pink hearts were unchanged visually (`output/settings-ux-20261130/seed/5-small.png`). The pockets were seeded by script at their component centres, not by hand in the picker.
+4. **LINE output:**
+   - The prepare-canvas dialog has presets for sticker 370×320, main 240×240 and tab 96×74.
+   - `canvas.line_validator` checks main and tab against their own size. The tab is checked without the 10 px margin. The manifest records `line_kind`.
+   - Export of approved stickers asks first when the count is not 8/16/24/32/40.
+5. `engine/tools/desktop_e2e.py` now writes UTF-8. A redirected Windows console (cp1252) had crashed while printing a Thai step line.
+
+Tests:
+- New `test_settings_layout.py` (8 tests). `test_cut_controls.py` gained 3 tests: background mark incl. protect-wins and no-op on white, by-position marks, and approve-all skipping NEEDS_FIX.
+- The tab test now checks the four tabs and that they are no wider than the old five.
+- Full suite **431 passed, 10 skipped** (`.venv\Scripts\python.exe -m pytest engine/tests -q`). End-to-end on No.2 copies **26/26**.
+- The panel was rendered with real Windows fonts in Grid and Unframed, basic and advanced (`output/settings-ux-20261130/*.png`), and reviewed visually.
+
+Limits:
+- A background mark on an area connected to a caption of near-sheet colour also removes the caption; the manual says to add a protect mark.
+- The presets were checked against the owner's two sets only.
+- Not done: a separate program-settings dialog and file-name prefixes.

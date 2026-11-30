@@ -31,7 +31,9 @@ def inspect_sheet(project, job_id, suggest_mode=False):
     signature=preflight_signature(project,job)
     if config.analysis_mode=='unframed':
         from .unframed_detection import detect_unframed_regions, masks_sha256
-        rects,masks,analysis=detect_unframed_regions(image,job.expected_count)
+        from .engine import unframed_options
+        rects,masks,analysis=detect_unframed_regions(image,job.expected_count,
+            **unframed_options(config,job.source_hash,[project.effective(job,int(k)) for k in job.frames]))
         report=geometry_report(image,rects,lambda i: project.effective(job,i),job.expected_count,
                                unframed=True)
         report['analysis_mode']='unframed'; report['analysis']=analysis

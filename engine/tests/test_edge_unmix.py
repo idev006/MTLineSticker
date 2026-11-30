@@ -140,7 +140,8 @@ def test_grid_render_key_ignores_switch(tmp_path):
     source = tmp_path / 'sheet.png'; _magenta_sheet(source)
     project = BatchProject(); project.add_files([source]); job = project.jobs[0]
     import hashlib
-    legacy = asdict(project.effective(job, 1)); legacy.pop('unframed_edge_unmix')
+    legacy = asdict(project.effective(job, 1))
+    for key in ('unframed_edge_unmix', 'unframed_pocket_cleanup', 'unframed_shadow_rim'): legacy.pop(key)
     expected = hashlib.sha256(json.dumps({'source': job.source_hash, 'config': legacy}, sort_keys=True).encode()).hexdigest()
     assert project.render_key(job, 1) == expected
     job.overrides['unframed_edge_unmix'] = False

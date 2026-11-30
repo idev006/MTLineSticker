@@ -105,6 +105,8 @@ class StudioConfig:
             payload['engine'].setdefault('clean_edge_strength', 0)
             payload['engine'].setdefault('clean_edge_radius', 2)
             payload['engine'].setdefault('unframed_edge_unmix', True)
+            payload['engine'].setdefault('unframed_pocket_cleanup', True)
+            payload['engine'].setdefault('unframed_shadow_rim', True)
         for name, model in (('engine', EngineConfig), ('pipeline', PipelineOptions)):
             values = payload[name]
             if not isinstance(values, dict) or set(values) != set(asdict(model())):

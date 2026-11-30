@@ -20,6 +20,7 @@ from .numeric_ui import NumericControl
 from .scanner import scan_folder
 from .thai_ui import status_text, sheet_state_text, pair_text, revision_label, AI_MODE_TEXT, thai_message
 from .window_fit import fit_to_screen
+from .settings_layout import TABS, LAYOUT, STYLE_PRESETS, CUSTOM_STYLE, matching_style, visible as setting_visible
 import time
 
 
@@ -83,6 +84,13 @@ def result_details_text(job):
 
 def result_note_text(job):
     return result_headline_text(job)+'\n'+result_details_text(job)
+
+
+def marks_summary(config):
+    marks=list(config.background_guidance)
+    protect=sum(1 for m in marks if m.get('kind')=='protect')
+    return (f'จุดป้องกันตัวงาน {protect} จุด · จุดพื้นหลัง {len(marks)-protect} จุด · '
+            f'กฎลบสีกรอบเฉพาะพื้นที่ {len(config.scoped_cleanup)} ข้อ')
 
 
 class ProofCanvas(ImageCanvas):
@@ -159,16 +167,25 @@ class ResultCard(QWidget):
 
 
 class SettingsForm(QWidget):
+    """Grouped by the user's question (docs/architecture/SETTINGS_UX_DESIGN.md)."""
     changed=Signal(str,object)
+    styleChosen=Signal(dict)
 
     def __init__(self):
         super().__init__(); self.loading=False; self.inputs={}; self.labels={}; self.sheet_modes_enabled=True
+        self.overrides=None; self.rows={}
         outer=QVBoxLayout(self); outer.setContentsMargins(0,0,0,0)
         self.sections=QTabWidget(); outer.addWidget(self.sections)
         forms={}
-        for section in ('ครอป','ล้างกรอบ','พื้นหลัง','ขอบภาพ','แยกชีต / AI'):
+        for section in TABS:
             page=QWidget(); form=QFormLayout(page); form.setRowWrapPolicy(QFormLayout.WrapAllRows)
             forms[section]=form; self.sections.addTab(page,section)
+        self.style=QComboBox(); self.style.setAccessibleName('รูปแบบชีต')
+        for key,(label,_) in STYLE_PRESETS.items(): self.style.addItem(label,key)
+        self.style.addItem('กำหนดเอง',CUSTOM_STYLE)
+        self.style.setToolTip('ตั้งค่าหลายข้อพร้อมกันตามลักษณะชีต แล้วปรับเพิ่มได้ ถ้าค่าไม่ตรงชุดใดจะแสดง กำหนดเอง')
+        self.style.activated.connect(self.choose_style)
+        forms['ชีต'].addRow(QLabel('รูปแบบชีต'),self.style)
         names={'background_mode':'โหมดพื้นหลัง','bg_tolerance':'ค่าความต่างสีพื้นหลัง','bg_softness':'ความนุ่มของขอบพื้นหลัง',
                'analysis_mode':'วิธีแยกชีต','ai_mode':'ตัวช่วย OpenRouter',
                'alpha_haze_cleanup':'ลบฝ้าพื้นหลังจาง ๆ ที่อาจเหลือ (เลือกเปิดเอง)',
@@ -184,13 +201,12 @@ class SettingsForm(QWidget):
                'remove_printed_frame':'ลบกรอบสีที่พิมพ์ไว้', 'remove_frame_numbers':'ลบป้าย/ตัวเลขที่มุมซึ่งแยกจากตัวงาน',
                'clean_edge_strength':'ล้างขอบขาว (%) · 0 = ปิด',
                'clean_edge_radius':'รัศมีการล้างขอบ (px ต้นฉบับ)',
-               'unframed_edge_unmix':'ไม่มีกรอบ: ลบสีพื้นชีตที่ติดขอบ'}
-        for key,title in names.items():
-            section=('พื้นหลัง' if key in ('background_mode','bg_tolerance','bg_softness','alpha_haze_cleanup','alpha_haze_threshold','alpha_haze_guard') else
-                     'แยกชีต / AI' if key in ('analysis_mode','ai_mode') else
-                     'ขอบภาพ' if key in ('fit_margin','clean_edge_strength','clean_edge_radius','unframed_edge_unmix') else
-                     'ล้างกรอบ' if key in ('frame_hue_tolerance','frame_cleanup_band','remove_printed_frame','remove_frame_numbers') else 'ครอป')
-            layout=forms[section]
+               'unframed_edge_unmix':'ไม่มีกรอบ: ลบสีพื้นชีตที่ติดขอบ',
+               'unframed_pocket_cleanup':'ไม่มีกรอบ: ลบช่องพื้นสีที่ถูกล้อม',
+               'unframed_shadow_rim':'ไม่มีกรอบ: ลบขอบเงารอบนอก'}
+        assert set(names)==set(LAYOUT)
+        for key in LAYOUT:
+            title=names[key]; layout=forms[LAYOUT[key][0]]; self.rows[key]=layout
             label=QLabel(title); self.labels[key]=(label,title)
             if key=='background_mode':
                 control=QComboBox()
@@ -210,7 +226,8 @@ class SettingsForm(QWidget):
                 control=QComboBox()
                 for text,value in [('วัดขอบในของกรอบ (แนะนำ)','inner_edge'),('ขอบใน + ล้างส่วนที่ติดกรอบ','inner_connected'),('ตัดเข้าคงที่อย่างเดียว','fixed_inset'),('ลบสีแบบเดิม (ระวัง)','legacy_color')]: control.addItem(text,value)
                 control.currentIndexChanged.connect(lambda _:self.emit_change('frame_cut_method',self.inputs['frame_cut_method'].currentData()))
-            elif key in ('remove_frame_numbers','remove_printed_frame','crop_separate_sides','alpha_haze_cleanup','unframed_edge_unmix'):
+            elif key in ('remove_frame_numbers','remove_printed_frame','crop_separate_sides','alpha_haze_cleanup','unframed_edge_unmix',
+                         'unframed_pocket_cleanup','unframed_shadow_rim'):
                 control=QCheckBox(); control.toggled.connect(lambda value,k=key:self.emit_change(k,value))
             else:
                 low,high={'alpha_haze_threshold':(1,96),'alpha_haze_guard':(1,12),
@@ -231,8 +248,43 @@ class SettingsForm(QWidget):
                 control.setToolTip('ลบป้ายเล็กที่แยกจากตัวงานบริเวณมุมซ้ายบน ถ้ามีตัวงานอยู่ที่มุมนั้นด้วย ให้ดูตัวอย่างก่อน')
             elif key=='unframed_edge_unmix':
                 control.setToolTip('ใช้กับชีตไม่มีกรอบบนพื้นสีเรียบเท่านั้น พิกเซลขอบที่ผสมสีพื้นชีต (เช่น ขอบชมพูจากพื้นบานเย็น) จะถูกเอาสีพื้นออกและปรับความโปร่งใสให้ตรงกัน เปลี่ยนได้เฉพาะแถบ 3 px ที่ขอบรูปทรง และไม่แตะตัวงานที่สีใกล้สีพื้น ถ้าขอบตัวงานดูบางลง ให้ปิดเฉพาะชีตนั้น แล้วตรวจบนพื้นขาว เขียว และเข้ม')
+            elif key=='unframed_pocket_cleanup':
+                control.setToolTip('ลบพื้นสีของชีตที่ถูกล้อมไว้ระหว่างตัวงาน (เช่นช่องว่างระหว่างหัวกับตัวอักษร) '
+                                   'ปิดถ้าตัวงานด้านในมีสีเดียวกับพื้นชีตแล้วถูกลบไป ช่องพื้นที่ถูกล้อมจะยังอยู่ ให้ลบเองในหน้าแก้ไขภาพ '
+                                   'ตั้งได้ทั้งชีตเท่านั้น')
+            elif key=='unframed_shadow_rim':
+                control.setToolTip('ลบขอบเงาที่ทำให้สีพื้นรอบขอบขาวเข้มขึ้น (ไม่เกิน 6 px จากพื้นด้านนอก) '
+                                   'ปิดถ้าตัวงานสีเข้มที่ชิดขอบด้านนอกถูกกัด ตั้งได้ทั้งชีตเท่านั้น')
             elif key.startswith('alpha_haze_'):
                 control.setToolTip('ใช้กับโหมดอัตโนมัติเท่านั้น ลบฝ้าจาง ๆ ที่ต่อกับขอบครอป โดยเว้นแถบรอบตัวงานที่ทึบกว่า ตัวงานโปร่งแสงที่แยกออกมาอาจถูกลบด้วย ให้ใช้การป้องกันและเทียบพิกเซลต้นฉบับก่อนยอมรับผล การลบนี้ไม่รับรองว่าพื้นหลังสะอาด')
+        line_note=QLabel('ไฟล์สติกเกอร์ LINE: ไม่เกิน 370 × 320 px ไฟล์ละไม่เกิน 1 MB ด้านกว้างและสูงเป็นเลขคู่ '
+                         'พื้นโปร่งใส ชุดละ 8, 16, 24, 32 หรือ 40 ดวง ภาพหลัก 240 × 240 และแท็บ 96 × 74 สร้างได้ที่ เตรียมผืนภาพ')
+        line_note.setWordWrap(True); forms['ผลลัพธ์'].addRow(line_note)
+        self.show_advanced=QCheckBox('แสดงค่าขั้นสูง')
+        self.show_advanced.setToolTip('ค่าที่ไม่ค่อยต้องเปลี่ยน ซ่อนไว้แล้วใช้ค่าที่ปลอดภัย การซ่อนไม่ได้ปิดค่านั้น')
+        self.show_advanced.setChecked(str(QSettings('MTDEV','BatchWorkspace').value('show_advanced_settings','false')).lower()=='true')
+        self.show_advanced.toggled.connect(self.toggle_advanced); outer.addWidget(self.show_advanced)
+        self.hidden_note=QLabel(''); self.hidden_note.setWordWrap(True); outer.addWidget(self.hidden_note)
+        self.update_visibility()
+
+    def toggle_advanced(self,checked):
+        QSettings('MTDEV','BatchWorkspace').setValue('show_advanced_settings',bool(checked))
+        self.update_visibility()
+
+    def update_visibility(self):
+        mode=self.inputs['analysis_mode'].currentData() or 'grid'
+        advanced=self.show_advanced.isChecked()
+        for key,control in self.inputs.items():
+            self.rows[key].setRowVisible(control,setting_visible(key,mode,advanced))
+        hidden=[] if advanced or not self.overrides else [
+            self.labels[k][1] for k in LAYOUT if LAYOUT[k][1] and k in self.overrides and LAYOUT[k][2] in ('all',mode)]
+        self.hidden_note.setText(f'มีค่าขั้นสูงที่ตั้งเฉพาะไว้ {len(hidden)} ค่า: '+', '.join(hidden) if hidden else '')
+        self.hidden_note.setVisible(bool(hidden))
+
+    def choose_style(self,index):
+        key=self.style.itemData(index)
+        if key==CUSTOM_STYLE or self.loading: return
+        self.styleChosen.emit(dict(STYLE_PRESETS[key][1]))
 
     def emit_change(self,key,value):
         self.update_mode_controls()
@@ -249,12 +301,19 @@ class SettingsForm(QWidget):
             label,title=self.labels[key]
             suffix='' if overrides is None else (' · ตั้งเฉพาะ' if key in overrides else ' · ใช้ค่าตั้งต้น')
             label.setText(title+suffix)
+        self.overrides=overrides
+        self.style.setCurrentIndex(self.style.findData(matching_style(self.values())))
         self.loading=False
         self.update_mode_controls()
 
     def update_mode_controls(self):
+        self.update_visibility()
+        self.style.setEnabled(self.sheet_modes_enabled)
         for key in ('analysis_mode','ai_mode'):
             self.inputs[key].setEnabled(self.sheet_modes_enabled)
+        unframed=self.inputs['analysis_mode'].currentData()=='unframed'
+        for key in ('unframed_pocket_cleanup','unframed_shadow_rim'):
+            self.inputs[key].setEnabled(self.sheet_modes_enabled and unframed)
         method=self.inputs['frame_cut_method'].currentData()
         self.inputs['frame_clearance'].setEnabled(method in ('inner_edge','inner_connected'))
         separate=self.inputs['crop_separate_sides'].isChecked()
@@ -276,10 +335,12 @@ class SettingsForm(QWidget):
 
     def set_sheet_modes_enabled(self,enabled):
         self.sheet_modes_enabled=enabled
-        for key in ('analysis_mode','ai_mode'):
-            self.inputs[key].setEnabled(enabled)
+        for key in ('analysis_mode','ai_mode','unframed_pocket_cleanup','unframed_shadow_rim'):
+            self.inputs[key].setEnabled(enabled and (key in ('analysis_mode','ai_mode')
+                                                     or self.inputs['analysis_mode'].currentData()=='unframed'))
             if not enabled:
                 self.inputs[key].setToolTip('วิธีแยกชีตและโหมด AI ตั้งได้ทั้งชีตเท่านั้น เลือก ทั้งชีต เพื่อเปลี่ยน')
+        self.style.setEnabled(enabled)
 
     def values(self):
         return {key:(c.currentData() if isinstance(c,QComboBox) else c.isChecked() if isinstance(c,QCheckBox) else c.value()) for key,c in self.inputs.items()}
@@ -303,7 +364,7 @@ class BatchWorker(QThread):
 
 
 class FolderImportDialog(QDialog):
-    OUTPUT_FOLDERS={'out','output','outputs','result','results','stickers-370x320','stickers-cut','cut'}
+    OUTPUT_FOLDERS={'out','output','outputs','result','results','stickers-370x320','stickers-cut','cut','underlay'}
 
     def __init__(self,folder,rows,existing=(),parent=None):
         super().__init__(parent)
@@ -412,6 +473,9 @@ class BatchWindow(QMainWindow):
         self.card_size.valueChanged.connect(self.layout_cards)
         proof.addWidget(QLabel('มุมมอง')); proof.addWidget(self.output_view)
         proof.addWidget(QLabel('พื้นหลังสำหรับตรวจ')); proof.addWidget(self.background); proof.addStretch(); proof.addWidget(QLabel('ขนาดการ์ด')); proof.addWidget(self.card_size)
+        self.approve_sheet_button=button('อนุมัติทุกดวงในชีตนี้',self.approve_sheet)
+        self.approve_sheet_button.setToolTip('อนุมัติดวงที่ยังไม่ตรวจทั้งหมดของชีตที่เลือก ดวงที่ตั้งเป็น ต้องแก้ จะไม่ถูกเปลี่ยน ตรวจภาพด้วยตาก่อนกด')
+        proof.addWidget(self.approve_sheet_button)
         rl.addLayout(proof); self.result_note=QLabel('ประมวลผลชีตเพื่อดูสติกเกอร์พื้นโปร่งใสแต่ละดวง'); self.result_note.setWordWrap(True); rl.addWidget(self.result_note)
         self.system_details_toggle=QPushButton('แสดงรายละเอียดระบบ')
         self.system_details_toggle.setAccessibleName('แสดงหรือซ่อนรายละเอียดระบบ')
@@ -434,7 +498,8 @@ class BatchWindow(QMainWindow):
         form_layout.addWidget(QLabel('ตั้งค่าให้ · ทั้งชีต หรือหมายเลขสติกเกอร์')); form_layout.addWidget(self.frame)
         form_layout.addWidget(button('ตรวจชีต / จำนวนที่คาดไว้',self.inspect_sheet))
         form_layout.addWidget(button('ลบสีกรอบเฉพาะพื้นที่',self.scoped_cleanup))
-        self.item_form=SettingsForm(); self.item_form.changed.connect(self.item_change); form_layout.addWidget(self.item_form)
+        self.item_form=SettingsForm(); self.item_form.changed.connect(self.item_change)
+        self.item_form.styleChosen.connect(self.item_style); form_layout.addWidget(self.item_form)
         form_layout.addWidget(button('กลับไปใช้ค่าตั้งต้น',self.reset_target))
         self.preview_one=button('ดูตัวอย่างสติกเกอร์นี้',lambda:self.start_sticker(False))
         self.reprocess_one=button('ประมวลผลสติกเกอร์นี้ใหม่',lambda:self.start_sticker(True),True)
@@ -450,7 +515,8 @@ class BatchWindow(QMainWindow):
         self.inspector.addTab(item_scroll,'ค่าของรายการ')
         default_panel=QWidget(); dl=QVBoxLayout(default_panel)
         dl.addWidget(QLabel('ค่าตั้งต้นของโปรเจกต์ · ใช้กับทุกชีต ยกเว้นที่ตั้งเฉพาะ'))
-        self.default_form=SettingsForm(); self.default_form.display(self.project.defaults); self.default_form.changed.connect(self.default_change); dl.addWidget(self.default_form)
+        self.default_form=SettingsForm(); self.default_form.display(self.project.defaults); self.default_form.changed.connect(self.default_change)
+        self.default_form.styleChosen.connect(self.default_style); dl.addWidget(self.default_form)
         self.workers=QSpinBox(); self.workers.setRange(1,32); self.workers.setValue(self.project.workers); self.workers.valueChanged.connect(self.workers_change)
         dl.addWidget(QLabel('จำนวนชีตที่ทำพร้อมกัน')); dl.addWidget(self.workers); dl.addStretch()
         defaults_scroll=QScrollArea(); defaults_scroll.setWidgetResizable(True); defaults_scroll.setWidget(default_panel)
@@ -574,7 +640,7 @@ class BatchWindow(QMainWindow):
             from .sheet_preflight import preflight_signature
             if job.preflight_signature!=preflight_signature(self.project,job):
                 preflight_note='\nผลตรวจชีตล้าสมัย ให้ตรวจชีตอีกครั้งก่อนประมวลผล'
-        self.item_info.setText(f'{status_text(job.status)}\n{thai_message(job.error)}{inferred_note}{preflight_note}\n{warnings}\n{analysis_summary(job.analysis_report)}\nจุดกำหนดพื้นหลัง {len(config.background_guidance)} จุด\nเลือกหมายเลขสติกเกอร์เพื่อดูตัวอย่างหรือประมวลผลใหม่ ต้องประมวลผลทั้งชีตก่อนจึงบันทึกทีละดวงได้ ไฟล์เดิมยังเก็บไว้')
+        self.item_info.setText(f'{status_text(job.status)}\n{thai_message(job.error)}{inferred_note}{preflight_note}\n{warnings}\n{analysis_summary(job.analysis_report)}\n{marks_summary(config)}\nเลือกหมายเลขสติกเกอร์เพื่อดูตัวอย่างหรือประมวลผลใหม่ ต้องประมวลผลทั้งชีตก่อนจึงบันทึกทีละดวงได้ ไฟล์เดิมยังเก็บไว้')
         self.source.picture=QPixmap(job.source); self.source.update()
 
     def item_change(self,key,value):
@@ -584,6 +650,17 @@ class BatchWindow(QMainWindow):
 
     def default_change(self,key,value):
         self.perform(lambda:self.project.set_defaults({key:value}))
+        self.default_form.display(self.project.defaults); self.refresh_properties(); self.refresh_tree(); self.update_result_note()
+
+    def item_style(self,values):
+        # Presets hold whole-sheet values; the form disables the control for a sticker target.
+        if not self.current_id or self.frame.value(): return
+        self.perform(lambda:self.project.update([self.current_id],values,None))
+        self.refresh_properties(); self.refresh_tree(); self.update_result_note()
+        self.statusBar().showMessage('ใช้รูปแบบชีตแล้ว · ตรวจชีตอีกครั้งก่อนประมวลผล')
+
+    def default_style(self,values):
+        self.perform(lambda:self.project.set_defaults(values))
         self.default_form.display(self.project.defaults); self.refresh_properties(); self.refresh_tree(); self.update_result_note()
 
     def workers_change(self,value): self.project.workers=value; self.mark_dirty()
@@ -895,6 +972,28 @@ class BatchWindow(QMainWindow):
             label={'APPROVED':'อนุมัติ','NEEDS_FIX':'ต้องแก้','UNREVIEWED':'ยังไม่ตรวจ'}.get(state,state)
             self.statusBar().showMessage(f'สติกเกอร์ {frame:02d}: {label} · บันทึกโปรเจกต์เพื่อเก็บสถานะการตรวจ')
 
+    def approve_sheet(self):
+        if not self.current_id or (self.worker and self.worker.isRunning()): return
+        job=self.project.job(self.current_id)
+        states=[self.project.review_state(job,frame) for frame in range(1,len(job.outputs)+1)]
+        todo=[frame for frame,state in enumerate(states,1) if state=='UNREVIEWED']
+        held=states.count('NEEDS_FIX')
+        if not todo:
+            self.statusBar().showMessage('ไม่มีดวงที่ยังไม่ตรวจในชีตนี้'); return
+        note=f'\nดวงที่ตั้งเป็น ต้องแก้ {held} ดวงจะไม่ถูกเปลี่ยน' if held else ''
+        answer=QMessageBox.question(self,'อนุมัติทุกดวงในชีตนี้',
+            f'อนุมัติ {len(todo)} ดวงที่ยังไม่ตรวจของ {Path(job.source).name} หรือไม่?{note}\n'
+            'ควรดูภาพทุกดวงบนพื้นหลังสำหรับตรวจก่อน',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)
+        if answer!=QMessageBox.Yes: return
+        failed=[]
+        for frame in todo:
+            try: self.project.set_review(self.current_id,frame,'APPROVED')
+            except (ValueError,OSError): failed.append(frame)
+        self.mark_dirty(); self.update_result_note()
+        text=f'อนุมัติ {len(todo)-len(failed)} ดวงแล้ว · บันทึกโปรเจกต์เพื่อเก็บสถานะการตรวจ'
+        if failed: text+=' · ไม่ผ่านการตรวจทางเทคนิค: '+', '.join(f'{f:02d}' for f in failed)
+        self.statusBar().showMessage(text)
+
     def export_results(self):
         from .review_export import export_reviewed, reviewed_rows
         # Check readiness before asking for a folder, so a blocked export is
@@ -905,6 +1004,13 @@ class BatchWindow(QMainWindow):
                         for frame in range(1,len(job.outputs)+1) if self.project.review_state(job,frame)!='APPROVED')
             detail=f'\n\nสติกเกอร์ที่ยังไม่อนุมัติ: {pending} ดวง' if pending else ''
             QMessageBox.warning(self,'ยังส่งออกไม่ได้',thai_message(str(exc))+detail); return
+        from .canvas import LINE_SET_SIZES
+        if count not in LINE_SET_SIZES:
+            answer=QMessageBox.question(self,'จำนวนดวงไม่ตรงชุด LINE',
+                f'อนุมัติแล้ว {count} ดวง LINE รับชุดละ 8, 16, 24, 32 หรือ 40 ดวง\n'
+                'ส่งออกต่อหรือไม่? (ส่งออกได้ แต่ต้องเพิ่มหรือลดดวงก่อนยื่น LINE)',
+                QMessageBox.Yes|QMessageBox.No,QMessageBox.No)
+            if answer!=QMessageBox.Yes: return
         output=QFileDialog.getExistingDirectory(self,f'ส่งออก PNG ที่อนุมัติ {count} คู่ — เลือกโฟลเดอร์')
         if not output: return
         try:

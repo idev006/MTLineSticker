@@ -19,15 +19,16 @@
 | Concern | Owner |
 |---|---|
 | Entry point (`Start.bat` → `line_sticker_pipeline.ui:main`), Qt Thai translator install, `--smoke-test` | `ui.py` |
-| Main window: toolbar, sheet list, results cards, review state, output folder (asked once per project), export gate UI | `batch_ui.py` |
+| Main window: toolbar, sheet list, results cards, review state (incl. approve whole sheet), output folder (asked once per project), export gate UI and LINE set-count prompt | `batch_ui.py` |
+| Settings panel grouping: tab, basic/advanced, sheet type per key; sheet-style presets ([design](docs/architecture/SETTINGS_UX_DESIGN.md)) | `settings_layout.py`, used by `batch_ui.SettingsForm` |
 | Thai wording: status/tool names, Qt built-in button texts, `thai_message()` display translation of Engine messages, `wrapped_label` | `thai_ui.py` |
 | Inspect dialog (counts, Unframed masks, switch-to-Unframed button) and scoped frame-colour deletion | `workflow_ui.py`, `sheet_preflight.py` (`unframed_suggestion`) |
-| Image editor UI and session (selection, brushes, Pen path, texture pick, revisions) | `mask_editor_ui.py`, `mask_editor.py`, `paint.py` |
-| Preview / compare dialogs, background picker, sticker viewer, canvas export | `sticker_task_ui.py`, `guidance_ui.py`, `inspection_ui.py`, `canvas_ui.py`, `canvas.py` |
+| Image editor UI and session (selection, brushes, Pen path, texture pick, restore-from-source via `underlay/NN.png`, revisions) | `mask_editor_ui.py`, `mask_editor.py`, `paint.py` |
+| Preview / compare dialogs, background picker, sticker viewer, canvas export (LINE kinds sticker / main / tab, `line_validator`) | `sticker_task_ui.py`, `guidance_ui.py`, `inspection_ui.py`, `canvas_ui.py`, `canvas.py` |
 | Dialog sizing to the screen | `window_fit.py` |
 | Project state, overrides, review freshness, scheduling, cancellation | `batch_project.py` |
 | Engine: crop, background, frame cleanup, paired outputs | `engine.py`, `frame_cleanup.py`, `paired_outputs.py`, `png_io.py` |
-| Unframed segmentation (exterior, flat pockets, drop-shadow rim) | `unframed_detection.py` |
+| Unframed segmentation (exterior, flat pockets, drop-shadow rim, protect and background marks, per-sheet switches) | `unframed_detection.py`; options built by `engine.unframed_options` |
 | Unframed edge unmix (blend removal, outermost crop rows, off-line halo) | `edge_unmix.py` |
 | Reviewed collection export | `review_export.py` |
 | F1 manual HTML generated from Markdown | `user_docs.py` (`python -m line_sticker_pipeline.user_docs`; a test fails on drift) |
@@ -48,6 +49,7 @@ Batch processing copies a project snapshot into a Qt worker and dispatches enabl
 - **Tests and the user's settings:** `engine/tests/conftest.py` redirects QSettings to a per-test INI. New UI modules that create QSettings must be added to its `_UI_MODULES` list.
 - **`project.update()` replaces job objects.** Re-fetch with `project.job(id)` after updating; stale references read old values.
 - **Scripts that start batch processing need an `if __name__ == '__main__':` guard.** Spawned workers re-import the main script; without the guard the script runs again inside every worker.
+- **New settings:** add the key to `settings_layout.LAYOUT` (tab, advanced, sheet type) and to the `names` dict in `SettingsForm`; the form asserts both match. Whole-sheet keys also go in `SHEET_SCOPED_CONFIG_FIELDS`.
 
 ## Unframed quality rules (measured, do not loosen without real-set evidence)
 
@@ -59,6 +61,11 @@ Batch processing copies a project snapshot into a Qt worker and dispatches enabl
   - Only a 3 px band changes, and pixels outside the crop count as transparent.
   - A blend is removed when it lies on the line between the artwork colour and the sheet colour (residual ≤ 30).
   - Off-line halo (≤ 72 from the sheet, artwork behind it ≥ 160 from the sheet) is removed; pink artwork at the edge is protected.
+- **User controls when artwork is cut:**
+  - The restore-from-source brush needs `underlay/NN.png`. Outputs made before 2026-11-30 have none, so the tool is disabled for them.
+  - Protect marks (sheet coordinates) force discs of radius ≥ 4 to foreground, and apply to whichever crop contains them.
+  - Background marks (Unframed) turn the clicked connected area of sheet colour or its shade (never > 110 from the sheet) into background; protect wins. In Unframed mode every same-sheet mark is placed by position (`resolve_guidance(by_position=True)`); Grid still raises when a crop moved.
+  - `unframed_pocket_cleanup` and `unframed_shadow_rim` are whole-sheet switches.
 - **Grid vs Unframed:**
   - Grid mode on a frameless sheet can "complete" with rectangles that keep the sheet colour; this happened on No.2 sheets 3–5.
   - Simple geometric tests could not separate this from real framed sheets (green-framed เข้น้อย).
@@ -68,7 +75,7 @@ Batch processing copies a project snapshot into a Qt worker and dispatches enabl
 
 | Gate | Status | Evidence / limit |
 |---|---|---|
-| Engine test suite | **PASS** | `410 passed, 10 skipped` from `.venv\Scripts\python.exe -m pytest engine/tests -q`. The skips need private fixtures or a live OpenRouter call; they are not claimed as verified. |
+| Engine test suite | **PASS** | `431 passed, 10 skipped` from `.venv\Scripts\python.exe -m pytest engine/tests -q`. The skips need private fixtures or a live OpenRouter call; they are not claimed as verified. |
 | Every Desktop function, real sets | **PASS 26/26** | `engine\tools\desktop_e2e.py` on คุณย่าของเรา No.1 and No.2. It covers: import, Inspect / Unframed switch, run, cancel / resume / retry, preview, reprocess, editor, history, presets, background picker, scoped cleanup, save / open, blocked and full export (40 + 40), canvas export, help, about, and the close prompt. |
 | Image editor tools | **PASS** | Every tool driven with real mouse events offscreen; manual pocket removal also done in the visible app on No.2. |
 | Thai interface on screen | **PASS (rendered + live app)** | Real Windows renders in `output/ui-audit-20261130/thai-ui/`; the owner's app shows Thai menus, dialogs and Qt buttons. |
@@ -92,7 +99,7 @@ Useful commands, from the repository root:
 
 ## Open work
 
-1. **Shaded enclosed pockets (No.2 sheet 5).** An automatic fix needs a signal beyond colour, for example region shape (shadow gradient vs solid glyph strokes) or a user "this is background" click. Do not reintroduce colour-only pocket removal.
+1. **Shaded enclosed pockets (No.2 sheet 5).** The user can now click them away with a background mark. Automatic removal still needs a signal beyond colour (for example region shape); do not reintroduce colour-only pocket removal. The picker click path was not driven by hand on the real sheet yet.
 2. **Test other sheet colours** with a real set before claiming the edge rules are general.
 3. **Unframed region editing before commit** (`UFS-REVIEW-UI`) is still backlog.
 4. **Small UX:** after closing the editor without saving, the status bar still says "ตรวจภาพล่าสุด แล้วบันทึกโปรเจกต์". Rare project-file validation errors are not translated.

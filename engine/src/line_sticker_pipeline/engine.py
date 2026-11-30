@@ -59,6 +59,32 @@ class EngineConfig:
     # Unframed flat-background sheets: decontaminate the background colour from
     # the hard mask edge (e.g. a pink rim from a magenta sheet). Default on.
     unframed_edge_unmix: bool = True
+    # Unframed segmentation switches (whole sheet). Turn off when the rule
+    # removes artwork that happens to be sheet-coloured.
+    unframed_pocket_cleanup: bool = True
+    unframed_shadow_rim: bool = True
+
+
+def unframed_options(config, source_sha256, sticker_configs=()):
+    """Keyword arguments for detect_unframed_regions from a sheet's settings.
+
+    Protect marks made in the background picker are sheet coordinates, so they
+    apply to segmentation whatever sticker they were drawn on. They may be
+    stored on the sheet or on a sticker override, so both are collected.
+    """
+    marks = {'protect': [], 'background': []}
+    sources = (config, *sticker_configs)
+    if callable(source_sha256):   # hash the sheet file only when marks exist
+        has_marks = any(c.background_guidance for c in sources)
+        source_sha256 = source_sha256() if has_marks else None
+    for source in sources:
+        for p in source.background_guidance:
+            mark = (p['x'], p['y'], p['radius'])
+            kind = marks.get(p.get('kind', 'background'))
+            if kind is not None and p.get('source_sha256') == source_sha256 and mark not in kind:
+                kind.append(mark)
+    return {'protect': marks['protect'], 'background_seeds': marks['background'],
+            'pocket_cleanup': config.unframed_pocket_cleanup, 'shadow_rim': config.unframed_shadow_rim}
 
 
 class StickerEngine:
@@ -89,8 +115,9 @@ class StickerEngine:
         validate_rules(self.config.scoped_cleanup)
         from .background_mode import MODES
         if self.config.background_mode not in MODES: raise ValueError('Invalid background mode')
-        if type(self.config.unframed_edge_unmix) is not bool:
-            raise ValueError('Unframed edge unmix must be on or off')
+        for name in ('unframed_edge_unmix', 'unframed_pocket_cleanup', 'unframed_shadow_rim'):
+            if type(getattr(self.config, name)) is not bool:
+                raise ValueError(f'{name} must be on or off')
         if self.config.output_mode not in ('frame_crop', 'line_sticker'):
             raise ValueError('invalid output mode')
         if self.config.inner_border_crop < 0 or self.config.bg_tolerance < 0 or self.config.bg_softness < 0:
@@ -131,7 +158,9 @@ class StickerEngine:
             raise ValueError(f'cannot read image: {sheet_path}')
         if self.config.analysis_mode == 'unframed':
             from .unframed_detection import detect_unframed_regions, masks_sha256
-            rects, unframed_masks, analysis_report = detect_unframed_regions(image,expected_count)
+            rects, unframed_masks, analysis_report = detect_unframed_regions(
+                image, expected_count, **unframed_options(self.config, lambda: sha256_file(Path(sheet_path)),
+                                                          (frame_configs or {}).values()))
             analysis_report['mask_sha256']=masks_sha256(unframed_masks)
             inferred_rects = []
             if expected_mask_sha256 and analysis_report['mask_sha256'] != expected_mask_sha256:
@@ -196,6 +225,7 @@ class StickerEngine:
             config = renderer.config
             crop_x,crop_y,crop_w,crop_h = renderer.crop_rect(image,(x,y,w,h))
             crop = image[crop_y:crop_y+crop_h, crop_x:crop_x+crop_w].copy()
+            raw_crop = crop.copy()
             edge_unmix_pixels = 0
             if unframed_masks is not None:
                 from .edge_unmix import apply_unframed_mask
@@ -219,6 +249,10 @@ class StickerEngine:
                 output = renderer.fit_to_canvas(
                     artwork, config.output_width, config.output_height, config.fit_margin, source_bg=source_bg)
                 out_bytes, out_sha256 = save_png(output, out_path, 'RGBA')
+                underlay = renderer.render_underlay(raw_crop, config.output_width, config.output_height, config.fit_margin)
+                if underlay is not None:
+                    (output_dir / 'underlay').mkdir(exist_ok=True)
+                    save_png(underlay, output_dir / 'underlay' / out_name, 'RGBA')
                 output_size = [config.output_width, config.output_height]
                 cut_record = {
                     'cut_output_file': f'cut/{out_name}',
@@ -287,7 +321,10 @@ class StickerEngine:
     def detect_frame_diagnostics(self, image: np.ndarray):
         if self.config.analysis_mode == 'unframed':
             from .unframed_detection import detect_unframed_regions
-            rects, _, report = detect_unframed_regions(image)
+            # Callers that know the sheet set self.source_sha256 so protect
+            # marks are applied; without it only the switches apply.
+            options = unframed_options(self.config, getattr(self, 'source_sha256', None))
+            rects, _, report = detect_unframed_regions(image, **options)
             if report['status'] != 'ok':
                 raise ValueError('Unframed analysis requires review: ' + str(report))
             return rects, []
@@ -310,7 +347,8 @@ class StickerEngine:
     def _render_frame_artwork(self, crop, source_sha256, frame_order, crop_rect, frame_reference=None):
         from .background_mode import decide_background,preserved_rgba
         self.background_decision=decide_background(crop,self.config.background_mode)
-        guidance = resolve_guidance(self.config.background_guidance, source_sha256, frame_order, crop_rect)
+        guidance = resolve_guidance(self.config.background_guidance, source_sha256, frame_order, crop_rect,
+                                    by_position=self.config.analysis_mode == 'unframed')
         from .alpha_haze import clean_alpha_haze
         crop,self.haze_report=clean_alpha_haze(crop,self.config.alpha_haze_threshold,
             self.config.alpha_haze_guard,guidance[2],
@@ -356,7 +394,8 @@ class StickerEngine:
                 ys,xs=np.where(crop[...,3]>0)
                 if len(xs): origin=(int(xs.min()),int(ys.min()))
             self._capture_comparison(rgba,crop.shape,origin)
-            return trim_transparent_rgba(rgba), None
+            x0,y0,x1,y1=trim_box(rgba); self.artwork_box=(x0,y0,x1,y1)
+            return rgba[y0:y1,x0:x1].copy(), None
         rgba = self.extract_sticker_rgba(crop, False, guidance)
         if self.config.remove_frame_numbers:
             from .corner_cleanup import remove_corner_badges
@@ -367,7 +406,9 @@ class StickerEngine:
                 rgba,frame_reference if frame_reference is not None else crop,frame_colors)
         self._capture_comparison(rgba,crop.shape,self.extraction_origin)
         source_bg=None if guidance[2] else estimate_bg_color(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB))
-        return trim_transparent_rgba(rgba), source_bg
+        x0,y0,x1,y1=trim_box(rgba); ox,oy=self.extraction_origin
+        self.artwork_box=(ox+x0,oy+y0,ox+x1,oy+y1)
+        return rgba[y0:y1,x0:x1].copy(), source_bg
 
     def _capture_comparison(self,rgba,shape,origin):
         """Reconstruct crop coordinates for read-only inspection, before canvas resize."""
@@ -435,14 +476,32 @@ class StickerEngine:
             raise ValueError('empty RGBA sticker')
         if margin < 0 or out_w <= margin * 2 or out_h <= margin * 2:
             raise ValueError('invalid output canvas margin')
-        scale = min((out_w - 2*margin)/w, (out_h - 2*margin)/h)
-        new_w = max(2, int(round(w*scale))); new_h = max(2, int(round(h*scale)))
+        new_w, new_h, x, y = canvas_geometry(w, h, out_w, out_h, margin)
         resized = resize_rgba_premultiplied(rgba, (new_w, new_h))
         if source_bg is not None:
             resized = final_edge_cleanup(resized, source_bg, self.config.final_edge_cleanup_radius)
         canvas = np.zeros((out_h, out_w, 4), dtype=np.uint8)
-        x=(out_w-new_w)//2; y=(out_h-new_h)//2
         canvas[y:y+new_h, x:x+new_w] = resized
+        return canvas
+
+    def render_underlay(self, raw_crop: np.ndarray, out_w: int, out_h: int, margin: int):
+        """Unmasked source pixels aligned with the prepared canvas output.
+
+        The image editor's restore-from-source brush paints these back where
+        segmentation or cleanup removed artwork. Uses the artwork box recorded
+        by the last _render_frame_artwork call, so it matches that output.
+        """
+        box = getattr(self, 'artwork_box', None)
+        if box is None:
+            return None
+        x0, y0, x1, y1 = box
+        region = raw_crop[y0:y1, x0:x1]
+        if region.size == 0:
+            return None
+        rgba = cv2.cvtColor(region, cv2.COLOR_BGRA2RGBA if region.shape[2] == 4 else cv2.COLOR_BGR2RGBA)
+        new_w, new_h, x, y = canvas_geometry(rgba.shape[1], rgba.shape[0], out_w, out_h, margin)
+        canvas = np.zeros((out_h, out_w, 4), dtype=np.uint8)
+        canvas[y:y+new_h, x:x+new_w] = resize_rgba_premultiplied(rgba, (new_w, new_h))
         return canvas
 
 
@@ -475,17 +534,30 @@ def resize_rgba_premultiplied(rgba: np.ndarray, size: tuple[int,int]) -> np.ndar
     return out_u8
 
 
-def trim_transparent_rgba(rgba: np.ndarray, alpha_threshold: int = 2) -> np.ndarray:
-    """Crop transparent outer space while retaining an antialiasing guard."""
+def trim_box(rgba: np.ndarray, alpha_threshold: int = 2) -> tuple[int, int, int, int]:
+    """(x0, y0, x1, y1) that trim_transparent_rgba keeps."""
     if rgba.ndim != 3 or rgba.shape[2] != 4:
         raise ValueError('expected RGBA artwork')
     ys, xs = np.where(rgba[..., 3] > alpha_threshold)
     if not len(xs):
-        return rgba.copy()
+        return 0, 0, rgba.shape[1], rgba.shape[0]
     pad = 2
     x0, x1 = max(0, int(xs.min())-pad), min(rgba.shape[1], int(xs.max())+1+pad)
     y0, y1 = max(0, int(ys.min())-pad), min(rgba.shape[0], int(ys.max())+1+pad)
+    return x0, y0, x1, y1
+
+
+def trim_transparent_rgba(rgba: np.ndarray, alpha_threshold: int = 2) -> np.ndarray:
+    """Crop transparent outer space while retaining an antialiasing guard."""
+    x0, y0, x1, y1 = trim_box(rgba, alpha_threshold)
     return rgba[y0:y1, x0:x1].copy()
+
+
+def canvas_geometry(w: int, h: int, out_w: int, out_h: int, margin: int):
+    """(new_w, new_h, x, y) where fit_to_canvas places a w×h artwork."""
+    scale = min((out_w - 2*margin)/w, (out_h - 2*margin)/h)
+    new_w = max(2, int(round(w*scale))); new_h = max(2, int(round(h*scale)))
+    return new_w, new_h, (out_w-new_w)//2, (out_h-new_h)//2
 
 
 def dedupe_rects(rects: List[Tuple[int, int, int, int]]) -> List[Tuple[int, int, int, int]]:

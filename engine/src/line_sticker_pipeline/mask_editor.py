@@ -25,6 +25,13 @@ class MaskSession:
                 owned_revision=True
                 with Image.open(self.path.parent/'original.png') as im: self.original=np.array(im.convert('RGBA'))
                 if self.original.shape!=current.shape: raise ValueError('Invalid original dimensions')
+        # Unmasked source pixels aligned with this output, written by the
+        # Engine as underlay/NN.png and carried into each revision.
+        self.underlay=None
+        candidate=(self.path.parent/'underlay.png') if owned_revision else (self.path.parent/'underlay'/self.path.name)
+        if candidate.is_file():
+            with Image.open(candidate) as im: underlay=np.array(im.convert('RGBA'))
+            if underlay.shape==current.shape: self.underlay=underlay
         self.rgb=current[...,:3].copy()
         self.alpha=current[...,3].copy(); self.saved=current.copy()
         self.selection=np.zeros(self.alpha.shape,bool); self.selection_active=False; self.feather=0; self.undo_stack=[]; self.redo_stack=[]
@@ -171,6 +178,8 @@ class MaskSession:
         if not validation.passed:
             raise ValueError('Cannot save: '+', '.join(validation.issues))
         Image.fromarray(self.original).save(directory/'original.png')
+        if self.underlay is not None:
+            Image.fromarray(self.underlay).save(directory/'underlay.png')
         Image.fromarray(self.alpha).save(directory/'mask.png')
         save_state(directory,path,self.selection,self.selection_active,self.feather,self.pen_nodes)
         (directory/'edit.json').write_text(json.dumps({'output':path.name,'parent':str(self.path),

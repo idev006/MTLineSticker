@@ -41,6 +41,25 @@ class CanvasConfig:
         config=cls(**data['canvas']); config.validate(); return config
 
 
+# LINE Creators Market static sticker images (creator.line.me/en/guideline/sticker/).
+LINE_SET_SIZES=(8,16,24,32,40)
+LINE_MAIN=(240,240)
+LINE_TAB=(96,74)
+
+
+def line_validator(config):
+    """Validator for the LINE image kind this canvas size makes.
+
+    Sticker images keep the 10 px content margin. The main image is 240 x 240.
+    The chat tab icon (96 x 74) is too small for a 10 px margin, so it is
+    checked for size, PNG, alpha, even sides, 1 MB and dpi only.
+    """
+    size=(config.width,config.height)
+    if size==LINE_MAIN: return 'main',StaticStickerValidator(*LINE_MAIN)
+    if size==LINE_TAB: return 'tab',StaticStickerValidator(*LINE_TAB,min_content_margin=0)
+    return 'sticker',StaticStickerValidator()
+
+
 def canvas_layout(rgba,config):
     """Return trimmed source and exact contain/center geometry."""
     config.validate()
@@ -86,6 +105,7 @@ def export_canvases(sources,destination,config):
     root=PathManager.resolve(destination)/('canvas-'+uuid.uuid4().hex)
     root.mkdir(parents=True,exist_ok=False)
     records=[]
+    kind,validator=line_validator(config)
     try:
         for index,path in enumerate(paths,1):
             before=sha256_file(path)
@@ -94,9 +114,9 @@ def export_canvases(sources,destination,config):
             output=root/f'{index:02d}.png'
             from .png_io import save_png
             save_png(rgba,output)
-            validation=StaticStickerValidator().validate(output)
+            validation=validator.validate(output)
             records.append({'source':str(path),'source_sha256':before,'output':output.name,
-                            'layout':layout,
+                            'layout':layout,'line_kind':kind,
                             'line_technical_pass':validation.passed,'line_issues':validation.issues})
         manifest={'status':'COMPLETED','canvas':asdict(config),'stickers':records}
         (root/'manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding='utf-8')

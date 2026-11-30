@@ -18,7 +18,7 @@ from .scanner import scan_folder
 from .validator import StaticStickerValidator
 from .visualqa import VisualQaInspector
 
-SHEET_SCOPED_CONFIG_FIELDS = frozenset({'analysis_mode', 'ai_mode'})
+SHEET_SCOPED_CONFIG_FIELDS = frozenset({'analysis_mode', 'ai_mode', 'unframed_pocket_cleanup', 'unframed_shadow_rim'})
 
 
 def identity():
@@ -74,7 +74,8 @@ class BatchProject:
         config=asdict(self.effective(job,frame))
         # Edge unmix only changes Unframed output; keep grid keys (and their
         # reviews) unchanged from before the setting existed.
-        if config['analysis_mode']!='unframed': config.pop('unframed_edge_unmix')
+        if config['analysis_mode']!='unframed':
+            for key in ('unframed_edge_unmix','unframed_pocket_cleanup','unframed_shadow_rim'): config.pop(key)
         value={'source':job.source_hash,'config':config}
         return hashlib.sha256(json.dumps(value,sort_keys=True).encode()).hexdigest()
 

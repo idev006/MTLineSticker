@@ -47,7 +47,13 @@ class CanvasDialog(QDialog):
         self.upscale=QCheckBox('ปรับขนาดตัวงานให้พอดีพื้นที่ปลอดภัย (ขยายหรือย่อ)'); form.addRow(self.upscale)
         self.upscale.setToolTip('คงสัดส่วน และขยายตัวงานให้ใหญ่ที่สุดโดยไม่ล้ำระยะขอบขั้นต่ำ')
         note=QLabel('การปรับให้พอดีคงสัดส่วนเดิม ขอบด้านตรงข้ามคู่หนึ่งจะชนระยะขอบ อีกคู่อาจเว้นมากกว่า ไม่มีด้านใดน้อยกว่าระยะขอบที่กำหนด\nตัดขอบโปร่งใสออกก่อนจัดกึ่งกลาง ขนาดที่กำหนดเองอาจไม่ผ่านเกณฑ์ของ LINE'); note.setWordWrap(True); form.addRow(note)
-        preset=QPushButton('370 × 320 · โปร่งใส'); preset.clicked.connect(lambda:self.display(CanvasConfig())); form.addRow(preset)
+        presets=QHBoxLayout()
+        for text,config,tip in (('สติกเกอร์ 370 × 320',CanvasConfig(),'ขนาดสูงสุดของสติกเกอร์ LINE ขอบ 10 px'),
+                                ('ภาพหลัก 240 × 240',CanvasConfig(240,240,10),'ภาพหลักของชุด เลือกสติกเกอร์ 1 ดวงเป็นตัวอย่าง'),
+                                ('แท็บ 96 × 74',CanvasConfig(96,74,2),'ไอคอนแท็บห้องแชต ตรวจขนาดโดยไม่บังคับขอบ 10 px')):
+            preset=QPushButton(text); preset.setToolTip(tip+' · พื้นโปร่งใส')
+            preset.clicked.connect(lambda _=False,c=config:self.display(c)); presets.addWidget(preset)
+        form.addRow(presets)
         load=QPushButton('โหลดค่าผืนภาพ…'); load.clicked.connect(self.load_preset); form.addRow(load)
         save=QPushButton('บันทึกค่าผืนภาพ…'); save.clicked.connect(self.save_preset); form.addRow(save)
         self.canvas=ImageCanvas(); self.canvas.background='Checkerboard'; body.addWidget(self.canvas,1)

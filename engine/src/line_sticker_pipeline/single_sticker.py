@@ -23,7 +23,10 @@ def preview_sticker(project,job_id,frame,should_cancel=None):
     engine.capture_comparison=True
     if config.analysis_mode=='unframed':
         from .unframed_detection import detect_unframed_regions
-        rects,masks,analysis=detect_unframed_regions(image,job.expected_count)
+        from .engine import unframed_options
+        sheet_config=project.effective(job)
+        rects,masks,analysis=detect_unframed_regions(image,job.expected_count,
+            **unframed_options(sheet_config,job.source_hash,[project.effective(job,int(k)) for k in job.frames]))
         if analysis.get('status')!='ok':
             raise ValueError('Unframed analysis requires review: '+str(analysis))
     else:
@@ -33,6 +36,7 @@ def preview_sticker(project,job_id,frame,should_cancel=None):
     x,y,w,h=engine.crop_rect(image,rects[frame-1])
     fx,fy,fw,fh=rects[frame-1]
     crop=image[y:y+h,x:x+w].copy()
+    raw_crop=crop.copy()
     if masks is not None:
         from .edge_unmix import apply_unframed_mask
         crop,_=apply_unframed_mask(crop,masks[frame-1],analysis.get('background_rgb'),config.unframed_edge_unmix)
@@ -40,13 +44,14 @@ def preview_sticker(project,job_id,frame,should_cancel=None):
         crop,job.source_hash,frame,[x,y,w,h],image[fy:fy+fh,fx:fx+fw])
     rgba=engine.fit_to_canvas(
         artwork,config.output_width,config.output_height,config.fit_margin,source_bg=source_bg)
+    underlay=engine.render_underlay(raw_crop,config.output_width,config.output_height,config.fit_margin)
     if should_cancel and should_cancel(): raise ProcessingCancelled('Cancelled')
     source=image[fy:fy+fh,fx:fx+fw]
     source=cv2.cvtColor(source,cv2.COLOR_BGRA2RGBA if source.shape[2]==4 else cv2.COLOR_BGR2RGB)
     aligned_source=cv2.cvtColor(image[y:y+h,x:x+w],cv2.COLOR_BGRA2RGBA if image.shape[2]==4 else cv2.COLOR_BGR2RGBA)
     return {'crop_risk':None if masks is not None else crop_risk(image,(x,y,w,h)),'source_origin':(fx,fy),'aligned_source':aligned_source,'aligned_result':engine.source_aligned_rgba,
             'source_frame':source,'crop_bounds':(x-fx,y-fy,w,h),'rgba':rgba,'artwork':artwork,'render_key':project.render_key(job,frame),'frame_count':len(rects),
-            'background_decision':engine.background_decision,'haze_report':engine.haze_report}
+            'background_decision':engine.background_decision,'haze_report':engine.haze_report,'underlay':underlay}
 
 
 def reprocess_sticker(project,job_id,frame,destination,should_cancel=None):
@@ -60,6 +65,8 @@ def reprocess_sticker(project,job_id,frame,destination,should_cancel=None):
     path=directory/f'{frame:02d}.png'
     from .png_io import save_png
     save_png(result['rgba'],path)
+    if result.get('underlay') is not None:
+        (directory/'underlay').mkdir(); save_png(result['underlay'],directory/'underlay'/f'{frame:02d}.png')
     cut_directory=directory/'cut'; cut_directory.mkdir()
     cut_path=cut_directory/f'{frame:02d}.png'
     save_png(result['artwork'],cut_path)

@@ -60,7 +60,7 @@ def test_auto_reviews_uncertain_sheet_before_failing_closed(tmp_path, monkeypatc
     import line_sticker_pipeline.openrouter_client as client
     monkeypatch.setattr(engine_module, 'read_color_image', lambda _: np.zeros((40,60,3),np.uint8))
     monkeypatch.setattr(detector, 'detect_unframed_regions',
-                        lambda *_: ([],[],{'status':'uncertain_background','uniformity':.2}))
+                        lambda *_, **__: ([],[],{'status':'uncertain_background','uniformity':.2}))
     monkeypatch.setattr(client, 'review_sheet', lambda *_: {'status':'advisory','response':'count unclear'})
     engine=engine_module.StickerEngine(engine_module.EngineConfig(analysis_mode='unframed',ai_mode='auto'))
     with pytest.raises(ValueError, match='OpenRouter advisory: count unclear'):
@@ -77,7 +77,7 @@ def _make_engine_test_sheet(tmp_path, monkeypatch, *, mode, uniformity=1.0, revi
 
     path = tmp_path / f'{mode}.png'
     Image.new('RGB', (80, 80), 'white').save(path)
-    monkeypatch.setattr(detector, 'detect_unframed_regions', lambda *_: (
+    monkeypatch.setattr(detector, 'detect_unframed_regions', lambda *_, **__: (
         [(0, 0, 80, 80)], [np.full((80, 80), 255, np.uint8)],
         {'status': 'ok', 'uniformity': uniformity, 'overlap': False,
          'ambiguous_background_pixels': 0}))

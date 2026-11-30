@@ -80,7 +80,7 @@ def install_qt_thai(app):
 TOOL_TEXT = {
     'Select area': 'เลือกสีต้นทาง', 'Lasso': 'บ่วงบาศ', 'Polygon': 'หลายเหลี่ยม', 'Pen': 'ปากกา',
     'Pan': 'เลื่อนภาพ', 'Paint': 'ระบายสี', 'Pick paint color': 'ดูดสีมาระบาย', 'Erase': 'แปรงลบ',
-    'Restore': 'แปรงคืนค่า',
+    'Restore': 'แปรงคืนค่า', 'Source': 'คืนจากต้นฉบับ',
 }
 
 UNFRAMED_STATUS_TEXT = {'ok': 'ผ่าน', 'review_required': 'ต้องตรวจ', 'uncertain_background': 'พื้นชีตไม่สม่ำเสมอ'}

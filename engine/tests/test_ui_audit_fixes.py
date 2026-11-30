@@ -156,8 +156,13 @@ def test_settings_tabs_fit_the_property_panel():
     app()
     window = BatchWindow()
     form = window.item_form.sections
-    assert [form.tabText(i) for i in range(form.count())] == ['ครอป', 'ล้างกรอบ', 'พื้นหลัง', 'ขอบภาพ', 'แยกชีต / AI']
+    assert [form.tabText(i) for i in range(form.count())] == ['ชีต', 'แยกตัวงาน', 'พื้นหลังและขอบ', 'ผลลัพธ์']
     assert window.inspector.minimumWidth() >= 380
+    # Fonts differ per platform; the four tabs must stay narrower than the five old ones.
+    from PySide6.QtWidgets import QTabWidget, QWidget
+    old = QTabWidget()
+    for text in ('ครอป', 'ล้างกรอบ', 'พื้นหลัง', 'ขอบภาพ', 'แยกชีต / AI'): old.addTab(QWidget(), text)
+    assert form.tabBar().sizeHint().width() <= old.tabBar().sizeHint().width()
     window.dirty = False; window.close()
 
 

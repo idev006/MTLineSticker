@@ -218,6 +218,8 @@ SHADE_MIN_SCALE = .45
 SHADE_MAX_SCALE = .97
 SHADE_MAX_RESIDUAL = 22
 SHADE_RIM_PX = 6
+# Protect marks are at least this wide so one click covers a visible bite.
+PROTECT_MIN_RADIUS = 4
 POCKET_MIN_CORE_FRACTION = .6
 POCKET_MAX_MEDIAN_DELTA = 16
 
@@ -256,10 +258,26 @@ def _shaded_background(rgb, bg):
     return (k >= SHADE_MIN_SCALE) & (k <= SHADE_MAX_SCALE) & (residual <= SHADE_MAX_RESIDUAL), residual
 
 
-def detect_unframed_regions(image, expected_count: int = 0):
+def protect_disc_mask(shape, protect):
+    """Sheet-coordinate discs (x, y, radius) the user marked as artwork."""
+    mask = np.zeros(shape[:2], np.uint8)
+    for x, y, radius in protect or ():
+        cv2.circle(mask, (int(x), int(y)), max(int(radius), PROTECT_MIN_RADIUS), 1, -1)
+    return mask.astype(bool)
+
+
+def detect_unframed_regions(image, expected_count: int = 0, protect=(), pocket_cleanup: bool = True,
+                            shadow_rim: bool = True, background_seeds=()):
     """Return (rectangles, masks, diagnostics) for a flat-background sheet.
 
     Input is OpenCV BGR/BGRA. Each returned mask is local to its rectangle.
+    protect: user marks (x, y, radius) in sheet pixels that must stay artwork.
+    pocket_cleanup / shadow_rim: per-sheet switches for the two rules most
+    likely to remove artwork that happens to be sheet-coloured.
+    background_seeds: user marks (x, y, radius) on sheet background that the
+    rules kept, e.g. an enclosed drop-shadow pocket. The clicked connected area
+    of sheet colour or its shade (never confident foreground) becomes
+    background. Protect marks still win.
     """
     if image is None or image.ndim != 3 or image.shape[2] not in (3, 4):
         raise ValueError('Expected a BGR or BGRA image')
@@ -301,8 +319,11 @@ def detect_unframed_regions(image, expected_count: int = 0):
     connected_bg = np.isin(bg_labels, edge_labels[edge_labels != 0])
     # Exact/near-exact backdrop is background even when an outline encloses it;
     # this clears flat-color pockets between die-cut elements.
-    connected_bg |= delta <= 16
-    pocket = _enclosed_background_pockets(bg_labels, edge_labels, delta)
+    if pocket_cleanup:
+        connected_bg |= delta <= 16
+        pocket = _enclosed_background_pockets(bg_labels, edge_labels, delta)
+    else:
+        pocket = np.zeros(delta.shape, bool)
     # Drop-shadow handling (see SHADE_*): a shaded rim touching the exterior.
     shade, _ = _shaded_background(rgb, bg)
     if image.shape[2] == 4:
@@ -317,7 +338,27 @@ def detect_unframed_regions(image, expected_count: int = 0):
     rim_count, rim_labels = cv2.connectedComponents(rim_candidate.astype(np.uint8), 8)
     rim_keep = np.unique(rim_labels[exterior0])
     shaded_rim = np.isin(rim_labels, rim_keep[rim_keep != 0]) & ~exterior0
+    if not shadow_rim:
+        shaded_rim = np.zeros(delta.shape, bool)
+    seeded = np.zeros(delta.shape, bool)
+    if background_seeds:
+        candidate = (((delta <= 72) | shade) & (delta <= 110)).astype(np.uint8)
+        if image.shape[2] == 4:
+            candidate &= (image[..., 3] > 16).astype(np.uint8)
+        _, seed_labels = cv2.connectedComponents(candidate, 8)
+        chosen = set()
+        for x, y, radius in background_seeds:
+            disc = protect_disc_mask(delta.shape, [(x, y, radius)])
+            chosen.update(int(v) for v in np.unique(seed_labels[disc]) if v)
+        if chosen:
+            seeded = np.isin(seed_labels, list(chosen))
+    seeded &= ~(connected_bg | pocket | shaded_rim)   # report only what the marks added
+    pocket = pocket | seeded
     connected_bg |= pocket | shaded_rim
+    protected = protect_disc_mask(delta.shape, protect)
+    if image.shape[2] == 4:
+        protected &= image[..., 3] > 16
+    connected_bg &= ~protected
     raw_foreground = (~connected_bg).astype(np.uint8)
     # Closing may seal pinholes, but must not join two substantial stickers.
     closed_foreground = cv2.morphologyEx(raw_foreground, cv2.MORPH_CLOSE,
@@ -370,7 +411,7 @@ def detect_unframed_regions(image, expected_count: int = 0):
     no_refill = np.isin(reach, reach_labels[reach_labels != 0])
     pocket_pixels_restored = int(np.count_nonzero(foreground[pocket]))
     background_refill_prevented = int(np.count_nonzero(foreground[no_refill]))
-    foreground = ((foreground > 0) & ~no_refill).astype(np.uint8)
+    foreground = (((foreground > 0) & ~no_refill) | protected).astype(np.uint8)
     count, labels, stats, _ = cv2.connectedComponentsWithStats(foreground, 8)
     regions = []
     for label in range(1, count):
@@ -391,6 +432,9 @@ def detect_unframed_regions(image, expected_count: int = 0):
             'segmentation_cleanup': cleanup,
             'enclosed_background_pixels': int(np.count_nonzero(pocket)),
             'shaded_rim_pixels': int(np.count_nonzero(shaded_rim)),
+            'protected_pixels': int(np.count_nonzero(protected)),
+            'background_seed_pixels': int(np.count_nonzero(seeded & ~protected)),
+            'pocket_cleanup': bool(pocket_cleanup), 'shadow_rim': bool(shadow_rim),
             'enclosed_background_refill_prevented': pocket_pixels_restored,
             'background_refill_prevented': background_refill_prevented,
             'recovered_bridge_seams': recovered_seams}

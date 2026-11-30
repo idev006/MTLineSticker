@@ -93,7 +93,7 @@ def test_unframed_review_required_fails_closed_even_with_regions_and_ai_advice(t
     from line_sticker_pipeline import unframed_detection, openrouter_client
     source=tmp_path/'uncertain.png'
     Image.new('RGB',(80,80),(240,10,200)).save(source)
-    monkeypatch.setattr(unframed_detection,'detect_unframed_regions',lambda image,expected_count=0: (
+    monkeypatch.setattr(unframed_detection,'detect_unframed_regions',lambda image,expected_count=0,**_: (
         [(10,10,40,40)],[np.full((40,40),255,np.uint8)],
         {'status':'review_required','reason':'overlapping candidates'}))
     if ai_mode=='on':

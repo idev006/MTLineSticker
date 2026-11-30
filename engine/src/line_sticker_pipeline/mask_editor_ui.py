@@ -73,10 +73,10 @@ class MaskView(InspectionView):
             x,y=point; h,w=self.session.alpha.shape
             if 0<=x<w and 0<=y<h and self.session.alpha[y,x]>0:
                 self.paintSampled.emit([int(v) for v in self.session.rgb[y,x]])
-        elif self.tool in ('Paint','Erase','Restore'):
+        elif self.tool in ('Paint','Erase','Restore','Source'):
             from .paint import PaintStroke
             self.seed=None; self.last=point
-            self.stroke=PaintStroke(self.session,self.paint_color,self.diameter,self.opacity,self.hardness,self.lock_alpha,mode={'Paint':'paint','Erase':'erase','Restore':'restore'}[self.tool])
+            self.stroke=PaintStroke(self.session,self.paint_color,self.diameter,self.opacity,self.hardness,self.lock_alpha,mode={'Paint':'paint','Erase':'erase','Restore':'restore','Source':'source'}[self.tool])
             self.stroke.segment(point,point)
         else:
             self.seed=None
@@ -271,7 +271,7 @@ class MaskView(InspectionView):
             for point in self.path_points[1:]: path.lineTo(*point)
             if self.hover is not None: path.lineTo(*self.hover)
             pen=QPen(QColor('#00FFFF'),2); pen.setCosmetic(True); painter.setPen(pen); painter.drawPath(path)
-        if self.tool in ('Paint','Erase','Restore') and self.hover is not None:
+        if self.tool in ('Paint','Erase','Restore','Source') and self.hover is not None:
             x,y=self.hover; r=self.diameter/2
             for color,width in ((Qt.black,3),(Qt.white,1)):
                 pen=QPen(color); pen.setWidth(width); pen.setCosmetic(True); painter.setPen(pen)
@@ -306,7 +306,7 @@ class MaskDialog(QDialog):
         row=QGridLayout(); layout.addLayout(row)
         self.view=MaskView(self.session)
         self.tools=QButtonGroup(self); self.tool_buttons={}
-        for index,name in enumerate(('Select area','Lasso','Polygon','Pen','Pan','Paint','Pick paint color','Erase','Restore')):
+        for index,name in enumerate(('Select area','Lasso','Polygon','Pen','Pan','Paint','Pick paint color','Erase','Restore','Source')):
             option=QRadioButton(TOOL_TEXT[name]); self.tools.addButton(option); self.tool_buttons[name]=option; row.addWidget(option,index//4,index%4)
             option.toggled.connect(lambda checked,n=name:self.set_tool(n) if checked else None)
         self.pen_panel=QWidget(); pen_row=QHBoxLayout(self.pen_panel); pen_row.setContentsMargins(0,0,0,0)
@@ -334,6 +334,12 @@ class MaskDialog(QDialog):
         self.texture_mode.setToolTip('เทียบสีหลังเกลี่ยลาย 5 px ช่วยเลือกผ้าลาย กากเพชร หรือลายพิมพ์ที่สีแต่ละจุดต่างกันมาก '
                                      'ขอบพื้นที่จะหยาบขึ้นเล็กน้อย ใช้ค่าความต่างสีประมาณ 40-60 และตรวจตัวอย่างก่อนกดใช้')
         self.texture_mode.toggled.connect(self.view.set_texture); row.addWidget(self.texture_mode)
+        if self.session.underlay is None:
+            self.tool_buttons['Source'].setEnabled(False)
+            self.tool_buttons['Source'].setToolTip('สติกเกอร์นี้ไม่มีข้อมูลพิกเซลต้นฉบับ (ประมวลผลไว้ก่อนมีเครื่องมือนี้) '
+                                                    'ประมวลผลชีตหรือสติกเกอร์นี้ใหม่เพื่อใช้ได้')
+        else:
+            self.tool_buttons['Source'].setToolTip('ระบายเพื่อดึงพิกเซลจากชีตต้นฉบับกลับมา ตรงจุดที่ถูกตัดหาย')
         self.tool_buttons['Select area'].setChecked(True)
         self.paint_panel=QWidget(); paint_layout=QVBoxLayout(self.paint_panel); paint_layout.setContentsMargins(0,0,0,0)
         paint_row=QHBoxLayout(); paint_layout.addLayout(paint_row)
@@ -431,17 +437,18 @@ class MaskDialog(QDialog):
         self.tool_controls['tolerance'].setEnabled(name=='Select area')
 
         if hasattr(self,'paint_panel'):
-            brush=name in ('Paint','Pick paint color','Erase','Restore')
+            brush=name in ('Paint','Pick paint color','Erase','Restore','Source')
             self.operation_panel.setVisible(not brush); self.color_action_panel.setVisible(not brush)
             self.tolerance_panel.setVisible(name=='Select area'); self.source_color.setVisible(not brush)
             self.paint_button.setVisible(name in ('Paint','Pick paint color')); self.alpha_lock.setVisible(name=='Paint')
-            self.paint_panel.setVisible(name in ('Paint','Pick paint color','Erase','Restore'))
+            self.paint_panel.setVisible(name in ('Paint','Pick paint color','Erase','Restore','Source'))
             self.paint_button.setEnabled(name in ('Paint','Pick paint color')); self.alpha_lock.setEnabled(name=='Paint')
-            if name in ('Paint','Pick paint color','Erase','Restore','Lasso','Polygon','Pen'): self.color_preview.setChecked(False)
+            if name in ('Paint','Pick paint color','Erase','Restore','Source','Lasso','Polygon','Pen'): self.color_preview.setChecked(False)
             self.view.feedback={
                 'Paint':'ลากเพื่อระบาย ถ้ามีพื้นที่เลือก จะระบายได้เฉพาะในพื้นที่นั้น ปิด ล็อกความโปร่งใส เพื่อระบายลงพิกเซลว่าง',
                 'Erase':'ลากเพื่อลดความทึบ ค่าความแรงกำหนดว่าจะลบมากแค่ไหน ความคมต่ำจะได้ขอบนุ่ม',
                 'Restore':'ลากเพื่อคืนความทึบเดิมภายในพื้นที่เลือก ไม่คืนสีเดิม แปรงขอบนุ่มอาจต้องลากซ้ำ',
+                'Source':'ลากตรงจุดที่ถูกตัดหายเพื่อดึงพิกเซลจากชีตต้นฉบับกลับมา ทั้งสีและความทึบ ระวังอย่าลากออกนอกตัวงาน เพราะจะดึงสีพื้นชีตกลับมาด้วย ใช้พื้นที่เลือกเพื่อจำกัดขอบเขตได้',
                 'Pen':'เส้นตรง: คลิกที่มุม · เส้นโค้ง: ลากเพื่อดัดโค้ง · ลากจุดยึดหรือที่จับเดิมเพื่อแก้ · Alt+คลิกจุดยึด: ทำเป็นมุม · Enter หรือ Ctrl+คลิกจุดแรก: สร้างพื้นที่เลือก · Delete: ลบจุดที่เลือก · Backspace: ลบจุดล่าสุด · Ctrl+Z/Y: เลิกทำ/ทำซ้ำเส้นทาง · Esc: ยกเลิก',
                 'Lasso':'ลากรอบพื้นที่แล้วปล่อยเพื่อปิดเส้น เลือก เพิ่ม หรือ ลบออก เพื่อปรับพื้นที่เลือก',
                 'Polygon':'คลิกทีละมุม กด Enter หรือดับเบิลคลิกเพื่อปิดพื้นที่ กด Esc เพื่อยกเลิกเส้นที่ยังไม่เสร็จ',

@@ -8,7 +8,9 @@ class PaintStroke:
             raise ValueError('Invalid paint size/opacity/hardness')
         if len(color)!=3 or any(type(c) is not int or not 0<=c<=255 for c in color):
             raise ValueError('Invalid paint RGB')
-        if mode not in ('paint','erase','restore'): raise ValueError('Invalid stroke mode')
+        if mode not in ('paint','erase','restore','source'): raise ValueError('Invalid stroke mode')
+        if mode=='source' and getattr(session,'underlay',None) is None:
+            raise ValueError('No source pixels for this sticker; reprocess it to enable restoring from the sheet')
         self.mode=mode; self.limit=session.selection_weights().copy()
         self.session=session; self.base=session.rgba().astype(np.float32)
         self.color=np.asarray(color,np.float32); self.radius=diameter/2
@@ -26,6 +28,18 @@ class PaintStroke:
         self.coverage=np.maximum(self.coverage,coverage)
         weight=(self.coverage*self.opacity*self.limit)[...,None]
         old_alpha=self.base[...,3:4]/255
+        if self.mode=='source':
+            # Blend toward the unmasked sheet pixels (colour and opacity),
+            # premultiplied so partially transparent edges stay clean.
+            source=self.session.underlay.astype(np.float32)
+            src_a=source[...,3:4]/255
+            a=old_alpha*(1-weight)+src_a*weight
+            rgb=np.divide(self.base[...,:3]*old_alpha*(1-weight)+source[...,:3]*src_a*weight,
+                          np.maximum(a,1e-8))
+            rgb=np.where(a>0,rgb,self.base[...,:3])
+            self.session.rgb=np.rint(np.clip(rgb,0,255)).astype(np.uint8)
+            self.session.alpha=np.rint(np.clip(a[...,0]*255,0,255)).astype(np.uint8)
+            return
         if self.mode in ('erase','restore'):
             target=0 if self.mode=='erase' else self.session.original[...,3]
             alpha=self.base[...,3]*(1-weight[...,0])+target*weight[...,0]

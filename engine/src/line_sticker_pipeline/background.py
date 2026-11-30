@@ -45,10 +45,32 @@ def sample_rgb(rgb: np.ndarray, x: int, y: int, radius: int = 2) -> list[int]:
     return np.median(patch.reshape(-1,3), axis=0).astype(np.uint8).tolist()
 
 
-def resolve_guidance(points, source_sha256, frame_order, crop_rect):
+def resolve_guidance(points, source_sha256, frame_order, crop_rect, by_position=False):
+    """Split marks into background colours, seed points and protect points for one crop.
+
+    by_position: Unframed crops follow the segmented artwork, so a crop may move
+    when marks change it. Every same-sheet mark is then placed by its sheet
+    position in whichever crop contains it. Grid crops are fixed, so a moved
+    crop still means the mark is stale and raises.
+    """
     colors, seeds, protected = [], [], []
+    cx, cy, cw, ch = crop_rect
     for point in points:
         same_source = point['source_sha256'] == source_sha256
+        if by_position and same_source and point['kind'] == 'background':
+            if point['scope'] in ('batch', 'sheet'):
+                colors.append(point['rgb'])
+            if cx <= point['x'] < cx + cw and cy <= point['y'] < cy + ch:
+                if point['scope'] == 'frame': colors.append(point['rgb'])
+                seeds.append((point['x'] - cx, point['y'] - cy, point['radius']))
+            continue
+        if same_source and point['kind'] == 'protect':
+            # Protect marks are sheet positions: they apply to whichever crop
+            # contains them, even after a crop moved (a protect mark can
+            # itself enlarge an Unframed region).
+            if cx <= point['x'] < cx + cw and cy <= point['y'] < cy + ch:
+                protected.append((point['x'] - cx, point['y'] - cy, point['radius']))
+            continue
         same_frame = same_source and point['frame_order'] == frame_order
         local = same_frame and point['crop_rect'] == list(crop_rect)
         if same_frame and not local:

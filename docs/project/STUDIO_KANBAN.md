@@ -380,6 +380,11 @@ WIP limit 2. Done: UI-ENGINE-GATE, UI-MODE-CONTROLS, UI-UNFRAMED-PREFLIGHT, UI-A
 | UI-THAI | Thai interface, Qt built-in buttons, display-time Thai for Engine messages, Arabic digits | Done — `thai_ui.py`, `test_thai_ui.py` |
 | UI-LEGACY-REMOVE | Remove unreachable single-folder `MainWindow` | Done |
 | UI-E2E-TOOL | Repeatable end-to-end check of every Desktop function on a real set | Done — `engine/tools/desktop_e2e.py`, 26/26 on No.1 and No.2 |
+| CUT-CONTROLS | Restore-from-source brush, protect marks in Unframed segmentation, per-sheet pocket/shadow switches | Done — `test_cut_controls.py`; verified on synthetic bites and real No.2 alignment, not yet on a reported bite |
+| SETTINGS-UX | Four workflow tabs, hide by sheet type, one advanced level, sheet-style presets, mark counts | Done — `test_settings_layout.py`; rendered with Windows fonts |
+| APPROVE-SHEET | Approve every unreviewed sticker of a sheet with confirmation; NEEDS_FIX kept | Done — `test_cut_controls.py` |
+| UNFRAMED-BG-MARKS | Background marks remove the clicked enclosed pocket in Unframed segmentation; protect wins; marks placed by position | Done — synthetic tests + No.2 sheet 5 check (scripted seeds) |
+| LINE-OUTPUT-KINDS | Canvas presets main 240×240 / tab 96×74 with per-kind validation; export asks when the count is not 8/16/24/32/40 | Done — `test_settings_layout.py` |
 | REALSET-OTHER-COLOURS | Run a green/blue sheet set through Unframed and review edges | Backlog |
 | UI-SMALL-STATUS | Status text after closing the editor without saving | Backlog |
 

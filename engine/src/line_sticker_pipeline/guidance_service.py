@@ -15,6 +15,7 @@ class GuidanceSession:
         if self.image is None:
             raise ValueError('Cannot decode sheet')
         engine = StickerEngine(self.config)
+        engine.source_sha256 = self.sha256   # Unframed: apply existing protect marks
         rects = engine.detect_frames(self.image)
         self.rects=rects
         if not rects:
