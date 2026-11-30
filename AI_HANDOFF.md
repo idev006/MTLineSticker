@@ -1,81 +1,112 @@
 # AI development handoff — MT LINE Sticker Studio
 
-**Prepared:** 2026-11-30 (Asia/Bangkok)
+**Updated:** 2026-11-30 (Asia/Bangkok)
 
-**Inspected baseline:** `d1247dd` on `main`; confirm the current commit and worktree before continuing.
+**Baseline:** `main` at or after `16155c3` (the 2026-11-30 work: speed, Unframed edges, UI audit, Thai interface, No.2 fixes). Confirm the current commit and worktree before continuing.
 
-**Scope:** the Python sticker preparation application in `engine/`. This repository also contains sticker-set production documents and assets. Do not treat a set's creative approval as an Engine release decision.
+**Scope:** the Python sticker preparation application in `engine/`. The repository also holds sticker-set production documents and assets. A set's creative approval is not an Engine release decision.
 
 ## Start here
 
-1. Read this file, [README](README.md), the [current Thai user manual](docs/user/USER_MANUAL_TH.md), [Batch workspace guide](docs/project/BATCH_WORKSPACE_GUIDE.md), and [latest QA entry](docs/project/STUDIO_QA_REPORT.md).
-2. Inspect `git status --short --branch`, `git log -1 --oneline`, and any `AGENTS.md` before editing. Preserve unrelated changes and user artwork.
-3. Use the repository-root `.venv`. On Windows, `Install.bat` sets up the application and `Start.bat` opens the Desktop. The installed Desktop entry point is `line_sticker_pipeline.ui:main`, which constructs `BatchWindow`.
-4. Reproduce the requested behavior with a focused test, change the owning layer, then run focused and full regression. Record exact commands and counts in the QA report when behavior changes.
+1. Read this file, the [README](README.md), the [Thai user manual](docs/user/USER_MANUAL_TH.md) (start at "เริ่มใช้งานเร็ว" and "ข้อจำกัดที่รู้แล้ว"), and the most recent entries of the [QA report](docs/project/STUDIO_QA_REPORT.md).
+2. Run `git status --short --branch` and `git log -1 --oneline` before editing. Preserve unrelated changes and user artwork.
+3. Use the repository-root `.venv`. On Windows, `Install.bat` sets up the application and `Start.bat` opens the Desktop. The owner runs the program through `Start.bat` and does not want an installer built unless asked.
+4. Reproduce the requested behaviour, change the owning layer, then run focused tests and the full suite. Record exact commands and counts in the QA report when behaviour changes. Report technical PASS, visual review and release readiness separately.
+5. The owner writes in Thai; reply in Thai.
 
-## Current implementation map
+## Implementation map
 
 | Concern | Owner |
 |---|---|
-| Desktop toolbar, selection, preflight, review cards and result details | `engine/src/line_sticker_pipeline/batch_ui.py` |
-| Project state, overrides, review freshness, per-sheet scheduling and cancellation | `engine/src/line_sticker_pipeline/batch_project.py` |
-| Sheet analysis, crop/background/mask processing and paired outputs | `engine/src/line_sticker_pipeline/engine.py`, `unframed_detection.py`, `sheet_preflight.py` |
-| Unframed mask application and sheet-colour edge unmix (shared by Run and Preview) | `engine/src/line_sticker_pipeline/edge_unmix.py` |
-| Lossless PNG writing for every sticker output | `engine/src/line_sticker_pipeline/png_io.py` (pixel parity oracle for frame cleanup: `engine/tests/frame_cleanup_reference.py`) |
-| Reviewed collection export gate | `engine/src/line_sticker_pipeline/review_export.py` |
-| Optional canvas export UI and renderer | `engine/src/line_sticker_pipeline/canvas_ui.py`, `canvas.py` |
-| Optional OpenRouter advisory | `engine/src/line_sticker_pipeline/openrouter_client.py` |
-| Saved-project CLI and source installer | `engine/src/line_sticker_pipeline/batch_cli.py`, `tools/build_source_installer.py` |
+| Entry point (`Start.bat` → `line_sticker_pipeline.ui:main`), Qt Thai translator install, `--smoke-test` | `ui.py` |
+| Main window: toolbar, sheet list, results cards, review state, output folder (asked once per project), export gate UI | `batch_ui.py` |
+| Thai wording: status/tool names, Qt built-in button texts, `thai_message()` display translation of Engine messages, `wrapped_label` | `thai_ui.py` |
+| Inspect dialog (counts, Unframed masks, switch-to-Unframed button) and scoped frame-colour deletion | `workflow_ui.py`, `sheet_preflight.py` (`unframed_suggestion`) |
+| Image editor UI and session (selection, brushes, Pen path, texture pick, revisions) | `mask_editor_ui.py`, `mask_editor.py`, `paint.py` |
+| Preview / compare dialogs, background picker, sticker viewer, canvas export | `sticker_task_ui.py`, `guidance_ui.py`, `inspection_ui.py`, `canvas_ui.py`, `canvas.py` |
+| Dialog sizing to the screen | `window_fit.py` |
+| Project state, overrides, review freshness, scheduling, cancellation | `batch_project.py` |
+| Engine: crop, background, frame cleanup, paired outputs | `engine.py`, `frame_cleanup.py`, `paired_outputs.py`, `png_io.py` |
+| Unframed segmentation (exterior, flat pockets, drop-shadow rim) | `unframed_detection.py` |
+| Unframed edge unmix (blend removal, outermost crop rows, off-line halo) | `edge_unmix.py` |
+| Reviewed collection export | `review_export.py` |
+| F1 manual HTML generated from Markdown | `user_docs.py` (`python -m line_sticker_pipeline.user_docs`; a test fails on drift) |
+| Optional OpenRouter advisory | `openrouter_client.py` |
+| Saved-project CLI, source installer | `batch_cli.py`, `tools/build_source_installer.py` |
 
-Batch processing copies a project snapshot into a Qt worker, then dispatches enabled sheets through bounded spawned process workers. Each sheet has independent settings and a unique job/run output directory. The Engine owns segmentation and pixel decisions; OpenRouter advice never edits masks or pixels. The UI must not bypass local count, overlap, source-hash or Inspect-to-Run mask gates.
+Batch processing copies a project snapshot into a Qt worker and dispatches enabled sheets to spawned worker processes. The Engine owns segmentation and pixel decisions; OpenRouter advice never edits masks or pixels. The UI must not bypass the local count, overlap, source-hash or Inspect-to-Run gates.
 
-## User-visible behavior at the inspected baseline
+## Conventions that are easy to break
 
-- **Run selected** runs highlighted **and enabled** rows. **Run all** runs every enabled row, including `COMPLETED`; a successful rerun creates new output references and clears prior review approvals. Manual edits trigger a warning before reprocessing.
-- **Retry failed** targets enabled `FAILED` rows. **Resume pending** targets enabled `READY`, `STALE`, `CANCELLED` and `INTERRUPTED` rows; it skips `FAILED` and `COMPLETED`. **Cancel** stops dispatching new sheets while active sheets finish.
-- **Add folder** previews recursively found images; output-folder images, duplicate content and already imported paths start unchecked. **Remove selected** confirms removal of project rows and does not delete source/output files.
-- Results have a show/hide control for system analysis and OpenRouter advice. These details are advisory and presentation only.
-- **Export reviewed PNGs** requires every enabled sheet's latest state to be `COMPLETED`, synchronized prepared/cut outputs, current source hash and `APPROVED` review for every frame. A failed/stale/cancelled sheet can retain older files, but those files cannot pass the reviewed export gate as current work.
-- **Prepare canvas** separates current results from retained previous results. A previous-result scope can be previewed, but exporting it requires an explicit checkbox. It creates a separate PNG set and does not replace project outputs or reviews.
+- **UI text is Thai; internals stay English.**
+  - Job statuses, review states, config keys, Engine messages, reports and project JSON stay English, so old projects load and tests stay stable.
+  - Add Thai display text in `thai_ui.py`: a `STATUS_TEXT`/`TOOL_TEXT` entry, or a `_MESSAGES` pattern for an Engine message.
+  - Combo boxes carry their key as item data; never compare `currentText()` with English.
+- **Numbers:** the locale is `QLocale.C`, so digits are always 0–9. `test_thai_ui.py` fails if a Thai digit appears in UI source.
+- **Qt translator:** `translate()` must return `None` for unknown text. Returning `''` blanks every unlisted Qt string.
+- **Manual:** after editing `docs/user/*.md`, regenerate the HTML (`python -m line_sticker_pipeline.user_docs`). Manual labels must match the Thai screen text.
+- **Tests and the user's settings:** `engine/tests/conftest.py` redirects QSettings to a per-test INI. New UI modules that create QSettings must be added to its `_UI_MODULES` list.
+- **`project.update()` replaces job objects.** Re-fetch with `project.job(id)` after updating; stale references read old values.
+- **Scripts that start batch processing need an `if __name__ == '__main__':` guard.** Spawned workers re-import the main script; without the guard the script runs again inside every worker.
 
-## Evidence and release state
+## Unframed quality rules (measured, do not loosen without real-set evidence)
+
+- **Near background:** max channel difference ≤ 72 from the sheet colour, connected to the border; exact is ≤ 16. A confident-foreground seal (> 110, dilated 1 px) protects captions.
+- **Flat enclosed pockets:** at least 30 exact pixels, at least 60% exact, median ≤ 16. Near-magenta captions measured 4–30% exact, so they stay.
+- **Drop-shadow rim:** a pixel equal to k × sheet colour (k 0.45–0.97, residual ≤ 22) is background only within 6 px of, and connected to, the outside background.
+- **Enclosed shaded pockets are deliberately NOT removed.** The rule was tried and erased part of a pink caption on คุณย่าของเรา No.1 sheet 2, because a pink caption on a magenta sheet is also k × sheet colour. They stay a manual edit; the manual says so.
+- **Edge unmix:**
+  - Only a 3 px band changes, and pixels outside the crop count as transparent.
+  - A blend is removed when it lies on the line between the artwork colour and the sheet colour (residual ≤ 30).
+  - Off-line halo (≤ 72 from the sheet, artwork behind it ≥ 160 from the sheet) is removed; pink artwork at the edge is protected.
+- **Grid vs Unframed:**
+  - Grid mode on a frameless sheet can "complete" with rectangles that keep the sheet colour; this happened on No.2 sheets 3–5.
+  - Simple geometric tests could not separate this from real framed sheets (green-framed เข้น้อย).
+  - Inspect therefore always offers the switch when Unframed is confident. With equal counts it asks the user to look for printed frame lines.
+
+## Evidence and release state (2026-11-30)
 
 | Gate | Status | Evidence / limit |
 |---|---|---|
-| Focused toolbar/review tests | **PASS** | `16 passed` on 2026-11-30 with `test_run_selected_ui.py`, `test_toolbar_safety_ui.py`, `test_review_export.py`. |
-| Engine test suite | **PASS after No.2 drop-shadow rim fix** | `410 passed, 10 skipped` from `.venv\Scripts\python.exe -m pytest engine/tests -q` on 2026-11-30 (UI audit B1–B4, U1–U3, Thai UI); see the latest QA report. UI text is Thai via `thai_ui.py`; keep engine messages English and add Thai display text there. After editing `docs/user/*.md`, regenerate the F1 HTML with `python -m line_sticker_pipeline.user_docs` (a test enforces it). The ten skipped cases are not claimed as verified. |
-| Cutting speed / pixel parity | **PASS (technical)** | PNG level-6 writer, single frame-color measurement, vectorized cleanup and `min(4, CPUs-1)` default Parallel sheets. 160 real outputs were pixel-identical to `e80da01`; 10 real sheets took 23.4 s instead of 38.6 s on 1 worker, and 9.9 s on the new default of 4 versus 21.9 s on the old default of 2. Default Batch (`inner_edge`) does not use the legacy frame cleanup. A real คุณย่าของเรา No.1 Batch run was pixel-identical to the old code and the 2026-11-29 delivery, with about 50% less CPU. A pre-existing pink fringe on the white edge remains (see QA addendum). |
-| Unframed edge fringe (magenta sheets) | **PASS (technical) + partial visual review** | `edge_unmix.py` (setting `unframed_edge_unmix`, default on). คุณย่าของเรา No.1: tinted edge pixels reduced 96.7% in cut and 93.8% in prepared images, interior unchanged. The enclosed magenta pockets (sheet 5 #07/#08) are fixed by the strict pocket rule in `unframed_detection.py`, while near-magenta captions are kept. Previously inspected Unframed sheets need a new Inspect. |
-| Native interactive Desktop layout/Thai typography | **NOT RUN for this handoff** | Prior offscreen evidence could not establish interactive typography. Test on the target Windows Desktop before release. |
-| Live OpenRouter UI round-trip | **BLOCKED by missing conclusive evidence** | Earlier UI live attempt did not return a result. Deterministic mock/consent tests and separate Engine-level synthetic calls exist; they do not prove a live UI round-trip. |
-| Fresh installer for current source | **NOT RUN** | Existing `output/releases/MT-Line-Sticker-Studio-0.3.1-Windows-Setup.zip` is dated 2026-09-23, before later workflow changes. Do not present it as containing this source revision. |
-| Human approval of all real sticker artwork | **NOT RUN for this handoff** | Technical PASS and PNG creation never equal visual approval. |
+| Engine test suite | **PASS** | `410 passed, 10 skipped` from `.venv\Scripts\python.exe -m pytest engine/tests -q`. The skips need private fixtures or a live OpenRouter call; they are not claimed as verified. |
+| Every Desktop function, real sets | **PASS 26/26** | `engine\tools\desktop_e2e.py` on คุณย่าของเรา No.1 and No.2. It covers: import, Inspect / Unframed switch, run, cancel / resume / retry, preview, reprocess, editor, history, presets, background picker, scoped cleanup, save / open, blocked and full export (40 + 40), canvas export, help, about, and the close prompt. |
+| Image editor tools | **PASS** | Every tool driven with real mouse events offscreen; manual pocket removal also done in the visible app on No.2. |
+| Thai interface on screen | **PASS (rendered + live app)** | Real Windows renders in `output/ui-audit-20261130/thai-ui/`; the owner's app shows Thai menus, dialogs and Qt buttons. |
+| Visual review, คุณย่าของเรา No.1 (40) | **Reviewed** | Edge fixes applied; a few faint dots may remain on sheet 5. |
+| Visual review, คุณย่าของเรา No.2 (40) | **Reviewed, needs manual cleanup** | Sheets 1–4 clean. Sheet 5 (drop-shadow style): rim fixed; enclosed shaded pockets remain in stickers 1 and 4. |
+| Other sheet colours (green, blue…) | **NOT RUN** | Only magenta and purple-magenta sheets were tested with real sets. |
+| Live OpenRouter UI round-trip | **NOT CONCLUSIVE** | Mock / consent tests and Engine-level synthetic calls only. |
+| Fresh installer ZIP | **NOT BUILT (by request)** | The existing 0.3.1 ZIP (2026-09) predates all of this work. |
+| Human approval of sticker artwork | **Owner's decision** | Technical PASS never equals visual approval. |
 
-Useful commands from the repository root:
+Useful commands, from the repository root:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest engine/tests/test_run_selected_ui.py engine/tests/test_toolbar_safety_ui.py engine/tests/test_review_export.py -q
 .\.venv\Scripts\python.exe -m pytest engine/tests -q
-.\.venv\Scripts\python.exe -m line_sticker_pipeline.batch_cli --help
+.\.venv\Scripts\python.exe engine\tools\desktop_e2e.py output\e2e-check "G:\My Drive\tee\MT-LINESTICKERS\คุณย่าของเรา No.2" 8
+.\.venv\Scripts\python.exe -m line_sticker_pipeline.user_docs --check
+.\.venv\Scripts\python.exe -m line_sticker_pipeline.ui --smoke-test
 ```
 
-For a saved project, the batch CLI accepts `PROJECT.json OUTPUT_FOLDER [--workers N] [--resume] [--save-project PATH]`. `--resume` excludes failed sheets. Use a destination outside every selected source folder; the path policy rejects overlaps. No test should write into an existing user's export directory.
+`desktop_e2e.py` copies the sources, deletes and recreates WORKDIR, and never touches the user's settings. For a saved project, `batch_cli` accepts `PROJECT.json OUTPUT_FOLDER [--workers N] [--resume] [--save-project PATH]`.
 
-## Open work and known boundaries
+## Open work
 
-1. `UI-INTEGRATION-QA` remains open in [Kanban](docs/project/STUDIO_KANBAN.md): broader active-window parity/privacy/real-source coverage, conclusive live consent-path evidence if needed, and native interactive Desktop review. Use synthetic artwork for provider tests unless the user explicitly authorizes real-source transmission.
-2. Unframed candidate-mask editing before committing a sheet remains backlog. Low-confidence, overlapping or count-mismatched analysis must fail closed; an AI count suggestion is not authority to force an export.
-3. The historical `2.png` case for เข้น้อยกลับบ้านครั้งแรก remained safely blocked at 7/8 in the last recorded QA. Investigate with source evidence rather than relaxing expected count or overlap guards.
-4. Earlier user-reported sheets included `G:\My Drive\tee\BIIIGBEE-LINESTICKERS\BIIIGBEE-ครูน่ารัก 1` and `G:\My Drive\tee\MT-LINESTICKERS\คุณย่าของเรา No.1\3.png` / `5.png`. These are user data outside Git. Do not assume they are available on another machine or claim visual correctness without rerunning exact sources and reviewing outputs.
-5. Several dated architecture/QA pages preserve historical plans and old test counts. In particular, early `UNFRAMED_SHEET_ANALYSIS.md` and `STUDIO_SAFETY_WORKFLOW.md` text is not a current feature inventory. Use the current source, latest manual/QA entry and targeted tests to resolve discrepancies; update historical pages only with clear dated addenda.
+1. **Shaded enclosed pockets (No.2 sheet 5).** An automatic fix needs a signal beyond colour, for example region shape (shadow gradient vs solid glyph strokes) or a user "this is background" click. Do not reintroduce colour-only pocket removal.
+2. **Test other sheet colours** with a real set before claiming the edge rules are general.
+3. **Unframed region editing before commit** (`UFS-REVIEW-UI`) is still backlog.
+4. **Small UX:** after closing the editor without saving, the status bar still says "ตรวจภาพล่าสุด แล้วบันทึกโปรเจกต์". Rare project-file validation errors are not translated.
+5. **`UI-INTEGRATION-QA`** in the [Kanban](docs/project/STUDIO_KANBAN.md): conclusive live OpenRouter consent-path evidence, if the owner wants AI assist.
+6. The historical `2.png` of เข้น้อยกลับบ้านครั้งแรก stays safely blocked at 7 of 8; investigate with source evidence rather than relaxing guards.
 
 ## Workspace and safety boundaries
 
-- At handoff preparation, `preset.json` and `sets/SET-001-EVERYDAY-ADMIN/New folder/` were untracked local files. They were not part of the prior push; inspect before touching them. `results/`, `sets/*/out/`, `output/` and `openrouter.toml` are ignored local data/artifacts.
-- Keep source sheets immutable, preserve earlier output revisions, and use fresh temporary/output directories for tests. Never commit provider keys, user images or generated result folders by a broad `git add .`.
-- If the task changes AI mode or network behavior, preserve per-run consent in the Desktop. `off` must not make a provider request. Advice must remain visibly separate from deterministic safety decisions.
-- When publishing, fetch and inspect `origin/main` first. It advanced substantially during the previous delivery. Integrate without force pushing, stage explicit paths, and report the exact commit and test evidence.
+- `preset.json` and `sets/SET-001-EVERYDAY-ADMIN/New folder/` are the owner's untracked files; never stage or modify them. `output/`, `results/`, `sets/*/out/` and `openrouter.toml` are ignored local data.
+- Real sets live on Google Drive (`G:\My Drive\tee\MT-LINESTICKERS\…`). Copy them into `output/` before testing; never write into the owner's folders. The owner's chosen output root is in the registry (`HKCU\Software\MTDEV\BatchWorkspace`) and tests must not change it.
+- Keep source sheets immutable and preserve earlier output revisions. Stage explicit paths only; never commit keys, user images or result folders.
+- AI mode: `off` must not make a provider request; keep per-run consent and keep advice visibly separate from local safety decisions.
+- Publishing: fetch `origin/main` first, integrate without force pushing, stage explicit paths, and report the exact commit and test evidence.
 
 ## Short prompt to give the next AI
 
-> Continue the MTLineSticker Desktop application from the current repository `main`. Read `AI_HANDOFF.md` first, then inspect Git status, the current code and latest QA evidence. Preserve my source images, previous results and untracked files. Use the repository-root `.venv`, reproduce the specific task I give you, run targeted and relevant regression tests, and distinguish technical PASS from visual approval and release readiness. Tell me the exact files, tests and remaining limits when finished.
+> Continue the MTLineSticker Desktop application from the current repository `main`. Read `AI_HANDOFF.md` first, then check Git status, the current code and the latest QA entries. Reply in Thai. Preserve my source images, previous results and untracked files. Use the repository-root `.venv`, reproduce the task I give you on copies of my sheets, and run targeted tests, the full suite and `engine\tools\desktop_e2e.py` when behaviour changes. Distinguish technical PASS from visual approval. Tell me the exact files, tests and remaining limits when finished.

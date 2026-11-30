@@ -30,8 +30,8 @@ The UI contains no image-processing business logic; the engine remains reusable 
 The current engine uses border-connected background matting rather than destructive global threshold removal. Enclosed foreground pixels are preserved, transparent RGB is neutralized, and RGBA resizing uses premultiplied alpha to reduce color fringe.
 
 ## Desktop status
-The default workflow now exports transparent stickers. Desktop and CLI expose explicit frame-crop mode and optional corner-number removal. See `../docs/project/STUDIO_USER_GUIDE.md` and `STUDIO_QA_REPORT.md` for current scope and evidence.
+Entry point `line_sticker_pipeline.ui:main` opens `BatchWindow` (`batch_ui.py`); the former single-folder window was removed on 2026-11-30. All UI text is Thai: shared wording, status names, the Qt button translator and display-time translation of processing messages live in `thai_ui.py`. Engine messages, reports and project files stay English. Numbers use `QLocale.C`. Large dialogs are sized by `window_fit.py`. The F1 HTML pages are generated from `docs/user/*.md` by `user_docs.py`; a test fails when they drift.
 
-PySide6 desktop source is implemented. Native Windows runtime/UAT and clean-machine executable validation remain required before declaring the desktop binary a Production Release.
+Unframed processing: `unframed_detection.py` segments the sheet. It handles enclosed flat pockets and a drop-shadow rim within 6 px of the outside. `edge_unmix.py` removes sheet colour blended into the edge band, including the crop's outermost rows and off-line halo. Enclosed pockets under a drop shadow are deliberately left for manual editing, because colour cannot separate them from pink captions.
 
-Current development contract: `../docs/architecture/STUDIO_SAFETY_WORKFLOW.md`. Source installation 0.3.1 has Windows-only evidence; the new workflow code has not yet been repackaged into that ZIP.
+Evidence: full suite and an end-to-end function driver (26 steps, results in `docs/project/STUDIO_QA_REPORT.md`) on real sets คุณย่าของเรา No.1 and No.2. Visual approval of each sticker is still required. A fresh installer ZIP for the current source has not been built; the 0.3.1 ZIP predates this work.

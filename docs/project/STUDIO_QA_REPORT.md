@@ -684,3 +684,11 @@ Five sheets (1619–1910 px wide) on a purple-magenta sheet (≈240,31,201 to 24
 - **Fix (rim only):** shaded sheet colour (k 0.45–0.97, residual ≤22) is background when within 6 px of, and connected to, background already found outside (`shaded_rim_pixels` in the report). A shaded-pocket rule was tried and **rejected**: on No.1 sheet 2 it erased part of a pink caption ("อยู่"), because a pink caption on a magenta sheet is also k×bg. With the rim rule only, No.1 has 0 visibly changed pixels; No.2 sheet 5 edge residue 973 → 550 px and the rim is visibly gone; captions on No.2 sheets 1/4 unchanged. Enclosed shaded pockets on sheet 5 (stickers 1 and 4 mainly) remain and need manual cleanup; the manual says so.
 
 Tests: drop-shadow regression test (fails on the previous detector); suggestion test updated for the equal-count case. Full suite **410 passed, 10 skipped**; end-to-end **26/26**.
+
+## 2026-11-30 — Documentation refresh for continued use
+
+- `AI_HANDOFF.md` rewritten for the current baseline: implementation map including `thai_ui.py`, `window_fit.py`, `user_docs.py` and the editor; conventions that are easy to break (English internals with Thai display, QSettings isolation, `project.update()` replacing jobs, `__main__` guard for batch scripts, Qt translator returning `None`); the measured Unframed rules; the current evidence table; and open work.
+- Thai manual: new top sections "เริ่มใช้งานเร็ว" (current 9-step workflow, including choosing Unframed, manual pocket cleanup and export) and "ข้อจำกัดที่รู้แล้ว"; F1 HTML regenerated.
+- `README-TH.txt`: Thai menu and button names, corrected digit wording (0–9 are Arabic digits), pointer to the quick start, and a note that the 0.3.1 ZIP predates this work. `README.md` and `engine/README.md`: current input types, Thai Desktop, modules and evidence.
+- Kanban: dated section with done and open cards.
+- New `engine/tools/desktop_e2e.py` (with `desktop_e2e_steps.py`): the end-to-end driver, generalised to any folder of at least 5 unframed sheets and an expected count. The repo copy passed **26/26** on คุณย่าของเรา No.1 copies; it contains no machine-specific paths.

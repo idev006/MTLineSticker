@@ -365,3 +365,22 @@ Evidence: `output/unframed-real-qa-20261108/verification.json`, `run2/visual_qa_
 | ARCH-DIAGRAM-GATE | Require CURRENT/TARGET diagrams, data boundaries and test traceability for complex workflow changes | Done — rule added to architecture governance and applied to UI/Engine integration plan |
 
 WIP limit 2. Done: UI-ENGINE-GATE, UI-MODE-CONTROLS, UI-UNFRAMED-PREFLIGHT, UI-AI-RESULTS and UI-DOCS. Remaining: broader parity/privacy/real-source UI QA, affirmative-consent live UI evidence, and manual desktop review. Focused tests: 48 passed; one real-source Batch test passed; stale-signature and Inspect/Run mask-hash guard pass. Focused mask-hash group: 34 passed, 1 skipped. Synthetic Unframed Batch Inspect→worker→manifest E2E passed: 8 paired outputs, 370×320 canvases, >=10 px transparent padding, mask hash parity and unchanged source hash. Full suite: 301 passed, 10 skipped in 64.00s. Offscreen visual snapshot showed cyan masks/bounds, but environment fonts rendered UI text as tofu; interactive desktop typography is unverified. A live UI test attempt hung without a result and was not repeated. The 0.3.1 release ZIP has not been rebuilt.
+
+## Speed, Unframed edges, UI audit and Thai interface — 2026-11-30
+
+| Card | Work | State |
+|---|---|---|
+| PERF-CUT | Faster cutting: PNG level-6 writer, single frame-colour measurement, vectorised cleanup, default Parallel sheets `min(4, CPUs-1)` | Done — pixel-identical outputs; 10 sheets 21.9 s → 9.9 s at defaults |
+| UFS-EDGE-UNMIX | Remove sheet colour blended into Unframed edges (switch, default on); outermost crop rows; off-line halo | Done — 40/40 No.1 stickers had a top/bottom sheet-colour line, now cleaned; all changes within 2.9 px of the outline |
+| UFS-POCKETS | Clear enclosed flat sheet-colour pockets without eating near-magenta captions | Done |
+| UFS-SHADOW-RIM | Drop-shadow rim (k×sheet colour) next to the outside background | Done — No.2 sheet 5 rim removed; No.1 has no visible change |
+| UFS-SHADOW-POCKET | Enclosed pockets under a drop shadow | Open — colour-only rule rejected (erased a pink caption); needs a non-colour signal or a user click; manual cleanup documented |
+| UI-AUDIT-B1-B4 | F1 manual drift (generator + test), About version, tests overwriting user QSettings, Reprocess button state | Done |
+| UI-AUDIT-U1-U9 | Unframed suggestion (also on equal counts), export block before folder picker, output folder once per project, history labels, status bar, tabs fit, dialogs fit screen, single editor entry, neutral empty source view, texture colour pick | Done |
+| UI-THAI | Thai interface, Qt built-in buttons, display-time Thai for Engine messages, Arabic digits | Done — `thai_ui.py`, `test_thai_ui.py` |
+| UI-LEGACY-REMOVE | Remove unreachable single-folder `MainWindow` | Done |
+| UI-E2E-TOOL | Repeatable end-to-end check of every Desktop function on a real set | Done — `engine/tools/desktop_e2e.py`, 26/26 on No.1 and No.2 |
+| REALSET-OTHER-COLOURS | Run a green/blue sheet set through Unframed and review edges | Backlog |
+| UI-SMALL-STATUS | Status text after closing the editor without saving | Backlog |
+
+Evidence for each card is in `STUDIO_QA_REPORT.md` (2026-11-30 entries). The installer ZIP was not rebuilt; the owner uses `Start.bat`.
