@@ -779,3 +779,23 @@ Evidence:
 
   The copy (1.66 GB) was deleted afterwards at the owner's request.
 - Not verified: the interactive "Enter = install now" path of Start.bat (only the `-NoPause` stop was run), and a PC without `py` (covered by a stubbed test only). The owner's own root `.venv` was not touched; its first Start will ask once to record the install.
+
+## 2026-12-01 — About dialog: developer, version, release time, text manual
+
+Owner request: a modal About screen showing the developer, a user-manual button that opens a text file, the software version and the release date-time ("เวลาที่ออกรุ่นนี้").
+
+- `about_ui.AboutDialog` is modal and shows ผู้พัฒนา (MT (Masteriii)), เวอร์ชัน (from `engine/pyproject.toml`), ออกรุ่นเมื่อ and a button "เปิดคู่มือการใช้งาน (ไฟล์ข้อความ)".
+- ออกรุ่นเมื่อ comes from `release.RELEASED` (YYYY-MM-DD HH:MM), set by hand before each shared ZIP (step 2 of `docs/user/SHARE_WITH_OTHERS_TH.md`). It is not in `pyproject.toml`, so changing it does not make Start.bat reinstall. An unreadable value shows ไม่ทราบ.
+- The button opens `docs/user/USER_MANUAL_TH.md` (owner's choice: the full manual) in Notepad on Windows; a missing file shows a Thai warning.
+
+Tests: new `test_about_dialog.py` (4). The version test in `test_ui_audit_fixes.py` now reads the version field. The dialog was rendered with Windows fonts and the Thai Qt translator (`output/about-20261201/about-thai.png`) and reviewed; the Close button reads ปิด. Notepad was opened once for real with the manual and closed.
+
+## 2026-12-01 — Follow the Windows light/dark theme
+
+Owner request: the program should use the theme set in the OS.
+
+- Qt 6.11 already uses the `windows11` style, which follows the Windows light/dark setting and live switches. The program sets no style, palette or colour scheme of its own.
+- Rendering the main window in dark mode showed one problem: the original-sheet preview stayed a fixed light grey (`#E8E8E8`). It now uses `ProofCanvas.THEME`: `#E8E8E8` on a light palette, `#2B2B2B` on a dark one, with the theme's placeholder-text colour.
+- Unchanged on purpose: user-chosen proof backgrounds (white, black, checker, custom) and overlay colours drawn on images (guides, selections), which must look the same in both themes.
+
+Tests: new `test_os_theme.py` (3). `test_ui_audit_fixes.py` now expects the theme panel. Rendered with Windows fonts in light, dark and a live light→dark switch (`output/theme-20261201/`) and reviewed. Not checked: every secondary dialog in dark mode with real sheets loaded (mask editor, compare, canvas export).

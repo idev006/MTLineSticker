@@ -28,6 +28,7 @@
 | Thai wording: status/tool names, Qt built-in button texts, `thai_message()` display translation of Engine messages, `wrapped_label` | `thai_ui.py` |
 | Inspect dialog (counts, Unframed masks, switch-to-Unframed button) and scoped frame-colour deletion | `workflow_ui.py`, `sheet_preflight.py` (`unframed_suggestion`) |
 | Image editor UI and session (selection, brushes, Pen path, texture pick, restore-from-source via `underlay/NN.png`, revisions) | `mask_editor_ui.py`, `mask_editor.py`, `paint.py` |
+| About dialog (modal): developer, version from pyproject, release time = `release.RELEASED` (kept out of pyproject so it does not change the install fingerprint; set it before each shared ZIP), button opens `docs/user/USER_MANUAL_TH.md` in Notepad | `about_ui.py` |
 | Preview / compare dialogs, background picker, sticker viewer, canvas export (LINE kinds sticker / main / tab, `line_validator`) | `sticker_task_ui.py`, `guidance_ui.py`, `inspection_ui.py`, `canvas_ui.py`, `canvas.py` |
 | Dialog sizing to the screen | `window_fit.py` |
 | Project state, overrides, review freshness, scheduling, cancellation | `batch_project.py` |
@@ -53,6 +54,7 @@ Batch processing copies a project snapshot into a Qt worker and dispatches enabl
 - **Tests and the user's settings:** `engine/tests/conftest.py` redirects QSettings to a per-test INI. New UI modules that create QSettings must be added to its `_UI_MODULES` list.
 - **`project.update()` replaces job objects.** Re-fetch with `project.job(id)` after updating; stale references read old values.
 - **Scripts that start batch processing need an `if __name__ == '__main__':` guard.** Spawned workers re-import the main script; without the guard the script runs again inside every worker.
+- **OS light/dark theme:** Qt's default `windows11` style follows the Windows setting, including live switches. Never call `setStyle`, `setPalette` or `setColorScheme` on the app (`test_os_theme.py` checks). Panels drawn by hand use the widget palette (see `ProofCanvas.THEME`); user-chosen proof backgrounds stay fixed.
 - **New settings:** add the key to `settings_layout.LAYOUT` (tab, advanced, sheet type) and to the `names` dict in `SettingsForm`; the form asserts both match. Whole-sheet keys also go in `SHEET_SCOPED_CONFIG_FIELDS`.
 
 ## Unframed quality rules (measured, do not loosen without real-set evidence)
@@ -79,7 +81,7 @@ Batch processing copies a project snapshot into a Qt worker and dispatches enabl
 
 | Gate | Status | Evidence / limit |
 |---|---|---|
-| Engine test suite | **PASS** | `438 passed, 10 skipped` from `.venv\Scripts\python.exe -m pytest engine/tests -q`. The skips need private fixtures or a live OpenRouter call; they are not claimed as verified. |
+| Engine test suite | **PASS** | `445 passed, 10 skipped` from `.venv\Scripts\python.exe -m pytest engine/tests -q`. The skips need private fixtures or a live OpenRouter call; they are not claimed as verified. |
 | Every Desktop function, real sets | **PASS 26/26** | `engine\tools\desktop_e2e.py` on คุณย่าของเรา No.1 and No.2. It covers: import, Inspect / Unframed switch, run, cancel / resume / retry, preview, reprocess, editor, history, presets, background picker, scoped cleanup, save / open, blocked and full export (40 + 40), canvas export, help, about, and the close prompt. |
 | Image editor tools | **PASS** | Every tool driven with real mouse events offscreen; manual pocket removal also done in the visible app on No.2. |
 | Thai interface on screen | **PASS (rendered + live app)** | Real Windows renders in `output/ui-audit-20261130/thai-ui/`; the owner's app shows Thai menus, dialogs and Qt buttons. |

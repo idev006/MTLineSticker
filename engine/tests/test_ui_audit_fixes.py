@@ -10,7 +10,7 @@ pytest.importorskip('PySide6')
 from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox, QPushButton
 
 from line_sticker_pipeline.about_ui import AboutDialog, application_version
-from line_sticker_pipeline.batch_ui import BatchWindow
+from line_sticker_pipeline.batch_ui import BatchWindow, ProofCanvas
 from line_sticker_pipeline.engine import read_color_image
 from line_sticker_pipeline.sheet_preflight import unframed_suggestion
 from test_batch_project import make_sheet
@@ -28,8 +28,7 @@ def test_about_shows_declared_version_not_stale_install_metadata():
     declared = tomllib.loads((ROOT / 'engine' / 'pyproject.toml').read_text(encoding='utf-8'))['project']['version']
     assert application_version() == declared
     dialog = AboutDialog()
-    from PySide6.QtWidgets import QLabel
-    assert any(f'เวอร์ชัน: {declared}' in label.text() for label in dialog.findChildren(QLabel))
+    assert dialog.values['version'].text() == declared
     dialog.close()
 
 
@@ -182,7 +181,7 @@ def test_editor_opens_from_the_card_only_and_source_view_is_neutral(tmp_path):
     window = BatchWindow()
     texts = [b.text() for b in window.findChildren(QPushButton)]
     assert 'แก้ไขภาพสติกเกอร์นี้' not in texts and not hasattr(window, 'edit_pixels')
-    assert window.source.background == '#E8E8E8' and 'เลือกชีต' in window.source.placeholder
+    assert window.source.background == ProofCanvas.THEME and 'เลือกชีต' in window.source.placeholder
     path = tmp_path / 'in' / 'a.png'; make_sheet(path); window.import_paths([str(path)])
     window.tree.setCurrentItem(window.tree.topLevelItem(0)); app().processEvents()
     assert not window.source.picture.isNull()

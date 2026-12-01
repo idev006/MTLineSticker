@@ -1,4 +1,4 @@
-MT LINE Sticker Studio — Developer: MT
+MT LINE Sticker Studio — Developer: MT (Masteriii)
 Version 0.3.1 (source workspace ปรับปรุงล่าสุด 2026-11-30)
 หน้าจอภาษาไทยทั้งโปรแกรม ตัวเลขเป็นเลขอารบิก 0-9 เสมอ
 ตรวจภาพทุกดวงด้วยตาก่อนนำไปใช้จริง โดยเฉพาะขอบที่ติดสีพื้นชีตและงานที่ชิดขอบต้นฉบับ

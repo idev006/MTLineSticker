@@ -97,16 +97,24 @@ class ProofCanvas(ImageCanvas):
     opened=Signal()
 
     placeholder=''
+    THEME='theme'   # neutral panel that follows the OS light/dark scheme
+
+    def fill_color(self):
+        if self.background!=self.THEME: return QColor(self.background)
+        from PySide6.QtGui import QPalette
+        dark=self.palette().color(QPalette.Window).lightness()<128   # the style's palette follows the OS
+        return QColor('#2B2B2B' if dark else '#E8E8E8')
 
     def paintEvent(self,event):
         # ImageCanvas knows checker/white/dark; custom colors are presentation only.
-        if self.background.startswith('#'):
-            from PySide6.QtGui import QPainter
-            painter=QPainter(self); painter.fillRect(self.rect(),QColor(self.background))
+        if self.background.startswith('#') or self.background==self.THEME:
+            from PySide6.QtGui import QPainter, QPalette
+            painter=QPainter(self); painter.fillRect(self.rect(),self.fill_color())
             rect=self.display_rect()
             if rect: painter.drawPixmap(rect,self.picture)
             elif self.placeholder:
-                painter.setPen(QColor('#606060')); painter.drawText(self.rect(),Qt.AlignCenter|Qt.TextWordWrap,self.placeholder)
+                ink=self.palette().color(QPalette.PlaceholderText) if self.background==self.THEME else QColor('#606060')
+                painter.setPen(ink); painter.drawText(self.rect(),Qt.AlignCenter|Qt.TextWordWrap,self.placeholder)
         else: super().paintEvent(event)
 
     def mouseDoubleClickEvent(self,event): self.opened.emit()
@@ -461,7 +469,7 @@ class BatchWindow(QMainWindow):
         ll.addWidget(self.tree); self.splitter.addWidget(left)
         self.tabs=QTabWidget(); self.splitter.addWidget(self.tabs)
         # The source sheet is opaque: a neutral surround reads better than a proof colour.
-        self.source=ProofCanvas(); self.source.setMinimumSize(200,200); self.source.background='#E8E8E8'
+        self.source=ProofCanvas(); self.source.setMinimumSize(200,200); self.source.background=ProofCanvas.THEME
         self.source.placeholder='เลือกชีตทางซ้ายเพื่อดูภาพต้นฉบับ\nหรือกด เพิ่มไฟล์ / เพิ่มโฟลเดอร์ เพื่อเริ่มงาน'
         self.tabs.addTab(self.source,'ต้นฉบับ')
         result_page=QWidget(); rl=QVBoxLayout(result_page)
