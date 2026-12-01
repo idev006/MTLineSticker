@@ -47,7 +47,7 @@ Install.bat
  [4/5] ติดตั้งแพ็กเกจ   pip install -e ./engine[desktop] -c engine/constraints-windows.txt
                        then write .venv/mt-install.json (Python version + hash of pyproject and constraints)
  [5/5] ตรวจ            pip check + Desktop --smoke-test
- เสร็จ: "ติดตั้งเสร็จ เปิดโปรแกรมด้วย Start.bat"
+ เสร็จ: "ติดตั้งเสร็จ เปิดโปรแกรมด้วย Start.bat" (from Start.bat: "ติดตั้งเสร็จ กำลังเปิดโปรแกรมต่อ", then it opens)
 ```
 
 - Every run writes `logs/install-YYYYMMDD-HHMMSS.log`. `logs/` goes in `.gitignore`, and only the last 10 logs are kept.

@@ -158,6 +158,8 @@ function Get-PipCause([string]$Text) {
 }
 
 function Invoke-Setup {
+    # -FromStart: Start.bat opens the program right after setup.
+    param([switch]$FromStart)
     Start-InstallLog
     Write-Host 'ติดตั้ง / อัปเดต MT LINE Sticker Studio' -ForegroundColor Green
     Write-Host "โฟลเดอร์: $ProjectRoot"
@@ -236,7 +238,8 @@ function Invoke-Setup {
     if ($Upgrade) {
         Write-Host "`nติดตั้งรุ่นใหม่ล่าสุดแล้ว ถ้าทดสอบผ่าน ให้บันทึกรุ่นใหม่ลง engine\constraints-windows.txt ตามคู่มือผู้พัฒนา" -ForegroundColor Yellow
     }
-    Write-Host "`nติดตั้งเสร็จ เปิดโปรแกรมด้วย Start.bat" -ForegroundColor Green
+    $done = if ($FromStart) { 'ติดตั้งเสร็จ กำลังเปิดโปรแกรมต่อ' } else { 'ติดตั้งเสร็จ เปิดโปรแกรมด้วย Start.bat' }
+    Write-Host "`n$done" -ForegroundColor Green
     if ($script:LogPath) { Write-Host "บันทึกการติดตั้ง: $script:LogPath" }
 }
 
@@ -269,7 +272,7 @@ function Invoke-StudioAction {
                 Write-Host "ต้องติดตั้ง / อัปเดตก่อนเปิดโปรแกรม: $reason" -ForegroundColor Yellow
                 if ($NoPause) { Stop-Studio 'ให้ดับเบิลคลิก Install.bat ก่อน' }
                 if (-not (Ask-YesNo 'ติดตั้ง / อัปเดตตอนนี้เลยหรือไม่?' $true)) { Stop-Studio 'ยังไม่ได้เปิดโปรแกรม ให้ดับเบิลคลิก Install.bat ก่อน' }
-                Invoke-Setup
+                Invoke-Setup -FromStart
                 try { Stop-Transcript | Out-Null } catch {}
                 $script:LogPath = $null
             }

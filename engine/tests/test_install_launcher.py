@@ -124,6 +124,13 @@ def test_broken_venv_is_kept_and_rebuilt_and_start_detects_changes(tmp_path):
     assert code == 1 and 'Install.bat' in out
 
 
+def test_setup_from_start_says_the_program_opens_next():
+    text = LAUNCHER.read_text(encoding='utf-8-sig')
+    desktop = text[text.index("'Desktop' {"):text.index("'Test' {")]
+    assert 'Invoke-Setup -FromStart' in desktop                    # Start.bat opens it right after
+    assert 'ติดตั้งเสร็จ กำลังเปิดโปรแกรมต่อ' in text and 'ติดตั้งเสร็จ เปิดโปรแกรมด้วย Start.bat' in text
+
+
 def test_pip_failure_causes_are_explained(tmp_path):
     root = project(tmp_path)
     out = dot_source(root, "Get-PipCause 'OSError: [Errno 28] No space left on device'; "
