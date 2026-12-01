@@ -9,3 +9,5 @@ output/
 openrouter.toml
 /results/
 /sets/*/out/
+.venv-broken-*/
+logs/

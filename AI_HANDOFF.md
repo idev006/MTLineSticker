@@ -11,6 +11,10 @@
 1. Read this file, the [README](README.md), the [Thai user manual](docs/user/USER_MANUAL_TH.md) (start at "เริ่มใช้งานเร็ว" and "ข้อจำกัดที่รู้แล้ว"), and the most recent entries of the [QA report](docs/project/STUDIO_QA_REPORT.md).
 2. Run `git status --short --branch` and `git log -1 --oneline` before editing. Preserve unrelated changes and user artwork.
 3. Use the repository-root `.venv`. On Windows, `Install.bat` sets up the application and `Start.bat` opens the Desktop. The owner runs the program through `Start.bat` and does not want an installer built unless asked.
+   - Setup (`engine/tools/studio_launcher.ps1`, [design](docs/architecture/INSTALL_WORKFLOW_DESIGN.md)) never installs Python. It needs the `py` command with a 64-bit Python 3.12+ and installs the versions pinned in `engine/constraints-windows.txt`.
+   - It writes `.venv/mt-install.json`. `Start.bat` re-runs setup when `pyproject.toml` or the constraints change.
+   - Keep the launcher UTF-8 **with BOM** (Windows PowerShell 5.1 Thai). Ask for `py` programs only: this PC has a stray extensionless `C:\Windows\System32\py`.
+   - When adding or upgrading a dependency, update the constraints file. Test it with `Install.bat -Upgrade`, the suite and e2e.
 4. Reproduce the requested behaviour, change the owning layer, then run focused tests and the full suite. Record exact commands and counts in the QA report when behaviour changes. Report technical PASS, visual review and release readiness separately.
 5. The owner writes in Thai; reply in Thai.
 
@@ -75,7 +79,7 @@ Batch processing copies a project snapshot into a Qt worker and dispatches enabl
 
 | Gate | Status | Evidence / limit |
 |---|---|---|
-| Engine test suite | **PASS** | `431 passed, 10 skipped` from `.venv\Scripts\python.exe -m pytest engine/tests -q`. The skips need private fixtures or a live OpenRouter call; they are not claimed as verified. |
+| Engine test suite | **PASS** | `437 passed, 10 skipped` from `.venv\Scripts\python.exe -m pytest engine/tests -q`. The skips need private fixtures or a live OpenRouter call; they are not claimed as verified. |
 | Every Desktop function, real sets | **PASS 26/26** | `engine\tools\desktop_e2e.py` on คุณย่าของเรา No.1 and No.2. It covers: import, Inspect / Unframed switch, run, cancel / resume / retry, preview, reprocess, editor, history, presets, background picker, scoped cleanup, save / open, blocked and full export (40 + 40), canvas export, help, about, and the close prompt. |
 | Image editor tools | **PASS** | Every tool driven with real mouse events offscreen; manual pocket removal also done in the visible app on No.2. |
 | Thai interface on screen | **PASS (rendered + live app)** | Real Windows renders in `output/ui-audit-20261130/thai-ui/`; the owner's app shows Thai menus, dialogs and Qt buttons. |

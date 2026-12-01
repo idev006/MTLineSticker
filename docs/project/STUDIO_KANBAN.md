@@ -385,6 +385,7 @@ WIP limit 2. Done: UI-ENGINE-GATE, UI-MODE-CONTROLS, UI-UNFRAMED-PREFLIGHT, UI-A
 | APPROVE-SHEET | Approve every unreviewed sticker of a sheet with confirmation; NEEDS_FIX kept | Done — `test_cut_controls.py` |
 | UNFRAMED-BG-MARKS | Background marks remove the clicked enclosed pocket in Unframed segmentation; protect wins; marks placed by position | Done — synthetic tests + No.2 sheet 5 check (scripted seeds) |
 | LINE-OUTPUT-KINDS | Canvas presets main 240×240 / tab 96×74 with per-kind validation; export asks when the count is not 8/16/24/32/40 | Done — `test_settings_layout.py` |
+| INSTALL-WORKFLOW | Install.bat: 5 Thai steps + log, py required (no Python install), Python 3.12+, pinned packages, broken .venv repair, Start.bat update check | Done — `test_install_launcher.py` + real fresh/reuse/stale/broken runs |
 | REALSET-OTHER-COLOURS | Run a green/blue sheet set through Unframed and review edges | Backlog |
 | UI-SMALL-STATUS | Status text after closing the editor without saving | Backlog |
 

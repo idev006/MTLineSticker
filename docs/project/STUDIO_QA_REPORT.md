@@ -749,3 +749,33 @@ Limits:
 - A background mark on an area connected to a caption of near-sheet colour also removes the caption; the manual says to add a protect mark.
 - The presets were checked against the owner's two sets only.
 - Not done: a separate program-settings dialog and file-name prefixes.
+
+## 2026-11-30 — Install.bat workflow
+
+Design: `docs/architecture/INSTALL_WORKFLOW_DESIGN.md`, revision 3, chosen by the owner. The script never installs Python; the PC must have the `py` command. The implementation is in `engine/tools/studio_launcher.ps1` (UTF-8 with BOM).
+
+Changes:
+- **Five numbered Thai steps:** machine check, Python, `.venv`, packages, verification. Every run writes `logs/install-*.log` and keeps the last 10. Failures name the step, the likely cause (no internet, disk full, file in use) and the log path.
+- **Python selection:** only runtimes listed by `py -0p` (or `py list --format=json` on Install Manager) are probed directly. Selection picks 3.14 first, else the newest 64-bit 3.12+. Both the classic launcher and Install Manager are accepted. `py` is never asked to run a version it might install on demand.
+- **Minimum is 3.12, not 3.11:** the pinned numpy 2.5.3 has no 3.11 wheels (checked with `pip install --dry-run`; 3.12 and 3.13 resolve).
+- **Pinned packages:** `engine/constraints-windows.txt`. `-Upgrade` ignores it for testing newer releases.
+- **Broken `.venv`:** renamed to `.venv-broken-<time>` (never deleted) and rebuilt.
+- **Install marker:** `.venv/mt-install.json` stores the hashes of `pyproject.toml` and the constraints. `Start.bat` asks to run setup when `.venv` is missing or broken, or when those hashes changed. With `-NoPause` it stops with a message instead.
+- **Sync-folder warning** for Google Drive, OneDrive and Dropbox paths.
+- **Found on this PC:** a stray extensionless file `C:\Windows\System32\py` shadowed `py.exe`, so the first fresh run found no Python. The launcher now accepts only `.exe`, `.cmd` and `.bat` commands named `py`.
+
+Evidence:
+- New `test_install_launcher.py`: **6 passed**. It covers the BOM; missing `py` with the sync warning and log; classic, Install Manager and escaped-JSON listings; no suitable runtime; a broken `.venv` kept and rebuilt; Start detecting a changed `pyproject.toml`; and pip cause messages.
+- Real runs in a fresh project copy, `output/install-check/app`, using the real `py`:
+
+  | Run | Result |
+  |---|---|
+  | Fresh install | Exit 0 in 935 s. Most of that was downloading about 230 MB at 140–490 kB/s. Python 3.14.1 was selected, pinned versions were installed, `pip check` passed and the smoke test passed. |
+  | Start, current | Exit 0, 7 s |
+  | Re-run Install | Reused `.venv`; exit 0, 35 s |
+  | Start after editing `pyproject.toml` | Stopped with "โค้ดถูกอัปเดต…" and the instruction to run Install.bat |
+  | `python.exe` removed from `.venv` | Renamed and rebuilt; exit 0, 135 s |
+  | Start after the repair | Exit 0 |
+
+  The copy (1.66 GB) was deleted afterwards at the owner's request.
+- Not verified: the interactive "Enter = install now" path of Start.bat (only the `-NoPause` stop was run), and a PC without `py` (covered by a stubbed test only). The owner's own root `.venv` was not touched; its first Start will ask once to record the install.

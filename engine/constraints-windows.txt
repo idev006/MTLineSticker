@@ -1,0 +1,11 @@
+# Package versions tested with the Desktop app on Windows (Python 3.14.1, 2026-11-30).
+# Install.bat installs exactly these. To test newer ones: Install.bat -Upgrade, run the
+# tests and engine\tools\desktop_e2e.py, then update this file from `pip freeze`.
+# numpy 2.5.3 has no Python 3.11 wheels, so Install.bat requires Python 3.12+.
+numpy==2.5.3
+opencv-python==5.0.0.93
+pillow==12.3.0
+PySide6==6.11.2
+PySide6_Essentials==6.11.2
+PySide6_Addons==6.11.2
+shiboken6==6.11.2

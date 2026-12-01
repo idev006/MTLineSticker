@@ -2,35 +2,247 @@
     [ValidateSet('Menu', 'Desktop', 'Process', 'Setup', 'Test', 'Check')]
     [string]$Action = 'Menu',
     [switch]$NoPause,
-    [switch]$SmokeTest
+    [switch]$SmokeTest,
+    [switch]$Upgrade
 )
+# Design: docs/architecture/INSTALL_WORKFLOW_DESIGN.md (revision 3).
+# The script never installs Python. The PC must have the py command
+# (Python Install Manager or the classic launcher) with a 64-bit Python 3.12+.
+# This file must stay UTF-8 with BOM: Windows PowerShell 5.1 reads Thai text only then.
 $ErrorActionPreference = 'Stop'
 $env:PYTHONUTF8 = '1'
+try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 $ProjectRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$Python = Join-Path $ProjectRoot '.venv/Scripts/python.exe'
+$Venv = Join-Path $ProjectRoot '.venv'
+$Python = Join-Path $Venv 'Scripts/python.exe'
+$Marker = Join-Path $Venv 'mt-install.json'
+$Constraints = Join-Path $ProjectRoot 'engine/constraints-windows.txt'
+$Pyproject = Join-Path $ProjectRoot 'engine/pyproject.toml'
+$MinMinor = 12          # pinned numpy has no Python 3.11 wheels
+$PreferredMinor = 14
+$Steps = 5
+$script:LogPath = $null
 Set-Location -LiteralPath $ProjectRoot
 
-function Find-PythonManager {
-    $commands = @(Get-Command py.exe -All -CommandType Application -ErrorAction SilentlyContinue)
-    foreach ($command in $commands) {
-        # App execution aliases can take a first launch to initialize.
-        foreach ($attempt in 1..2) {
-        try {
-            $raw = & $command.Source list --format=json 2>$null
-            if ($LASTEXITCODE -ne 0) { continue }
-            $listing = ($raw -join "`n") | ConvertFrom-Json
-            if ($listing.PSObject.Properties.Name -contains 'versions') { return $command.Source }
-        } catch { continue }
-        }
+class StudioStop : System.Exception { StudioStop([string]$m) : base($m) {} }
+
+function Stop-Studio([string]$Message) {
+    if ($script:LogPath) { $Message += "`nบันทึกการติดตั้ง: $script:LogPath" }
+    throw [StudioStop]::new($Message)
+}
+
+function Write-Step([int]$Number, [string]$Text) { Write-Host "`n[$Number/$Steps] $Text" -ForegroundColor Cyan }
+
+function Ask-YesNo([string]$Question, [bool]$Default) {
+    if ($NoPause) { return $Default }
+    $hint = if ($Default) { '[Y/n]' } else { '[y/N]' }
+    $answer = Read-Host "$Question $hint"
+    if ([string]::IsNullOrWhiteSpace($answer)) { return $Default }
+    return $answer.Trim() -match '^(y|yes|ใช่)$'
+}
+
+function Invoke-Native {
+    # Runs a program, echoes and returns its output, and keeps the exit code.
+    param([string]$Exe, [string[]]$Arguments)
+    $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try {
+        # Echo each line as it arrives (pip runs for minutes) and keep it for diagnosis.
+        $lines = @(& $Exe @Arguments 2>&1 | ForEach-Object { $line = "$_"; Write-Host $line; $line })
+        $code = $LASTEXITCODE
+    } finally { $ErrorActionPreference = $old }
+    return [pscustomobject]@{ Code = $code; Text = ($lines -join "`n") }
+}
+
+function Test-Probe([string]$Exe) {
+    # Returns version info of a Python executable, or $null.
+    $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try {
+        $out = & $Exe -c "import sys,struct;print('MT_PY',sys.version_info[0],sys.version_info[1],sys.version_info[2],struct.calcsize('P')*8)" 2>$null
+        if ($LASTEXITCODE -ne 0) { return $null }
+    } catch { return $null } finally { $ErrorActionPreference = $old }
+    $line = @($out | Where-Object { "$_" -like 'MT_PY *' })[0]
+    if (-not $line) { return $null }
+    $p = "$line".Split(' ')
+    return [pscustomobject]@{ Path = $Exe; Major = [int]$p[1]; Minor = [int]$p[2]; Micro = [int]$p[3]; Bits = [int]$p[4];
+                              Text = "$($p[1]).$($p[2]).$($p[3]) ($($p[4])-bit)" }
+}
+
+function Find-PyCommand {
+    # Every py.exe on PATH (classic launcher, Install Manager alias). Ask for
+    # programs only: a stray extensionless file named py can shadow py.exe.
+    $commands = @(Get-Command py -All -CommandType Application -ErrorAction SilentlyContinue |
+                  Where-Object { $_.Extension -in '.exe', '.cmd', '.bat' } |
+                  ForEach-Object { $_.Source } | Select-Object -Unique)
+    if (-not $commands) {
+        Stop-Studio ("ไม่พบคำสั่ง py`n" +
+            "เครื่องนี้ต้องมี Python แบบ 64 บิต รุ่น 3.$MinMinor ขึ้นไป ที่ติดตั้งพร้อมคำสั่ง py (ตัวติดตั้งนี้ไม่ติดตั้ง Python ให้)`n" +
+            "1. ติดตั้ง Python จาก https://www.python.org/downloads/`n" +
+            "2. เปิด PowerShell ใหม่ แล้วพิมพ์ py -0 ต้องเห็นรุ่น 3.$MinMinor ขึ้นไป`n" +
+            "3. ดับเบิลคลิก Install.bat อีกครั้ง")
     }
-    throw 'Python Install Manager with a working py command is required. Install it from python.org/downloads, enable its app execution aliases, and run py install --configure. If an older py launcher takes precedence, resolve that alias conflict first.'
+    return $commands
+}
+
+function Get-PyRuntimes([string]$Py) {
+    # Ask the launcher for installed runtimes only; never ask it to run a
+    # version that may not exist (Python Install Manager can install on demand).
+    $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    # -0p works on both launchers. `list --format=json` is asked only when -0p
+    # gave nothing: the classic launcher would treat `list` as a script name.
+    $raw = @(); $paths = @()
+    foreach ($arguments in @(@('-0p'), @('list', '--format=json'))) {
+        try { $raw += @(& $Py @arguments 2>$null | ForEach-Object { "$_" }) } catch {}
+        $text = ($raw -join "`n") -replace '\\\\', '\'
+        $paths = @([regex]::Matches($text, '[A-Za-z]:\\[^"\r\n*]*?python\.exe') | ForEach-Object { $_.Value.Trim() } | Select-Object -Unique)
+        if ($paths) { break }
+    }
+    $ErrorActionPreference = $old
+    $found = @()
+    foreach ($path in $paths) {
+        if (Test-Path -LiteralPath $path) { $probe = Test-Probe $path; if ($probe) { $found += $probe } }
+    }
+    return [pscustomobject]@{ Runtimes = $found; Listing = ($raw -join "`n").Trim() }
+}
+
+function Select-Runtime($Runtimes) {
+    $ok = @($Runtimes | Where-Object { $_.Bits -eq 64 -and $_.Major -eq 3 -and $_.Minor -ge $MinMinor })
+    $preferred = @($ok | Where-Object { $_.Minor -eq $PreferredMinor } | Sort-Object Micro -Descending)
+    if ($preferred) { return $preferred[0] }
+    return @($ok | Sort-Object Minor, Micro -Descending)[0]
+}
+
+function Get-VenvState {
+    if (-not (Test-Path -LiteralPath $Venv)) { return 'missing' }
+    if (-not (Test-Path -LiteralPath $Python)) { return 'broken' }
+    $probe = Test-Probe $Python
+    if (-not $probe -or $probe.Bits -ne 64 -or $probe.Minor -lt $MinMinor) { return 'broken' }
+    return 'ok'
+}
+
+function Get-InstallFingerprint {
+    $c = if (Test-Path -LiteralPath $Constraints) { (Get-FileHash -LiteralPath $Constraints).Hash } else { '' }
+    return [pscustomobject]@{ pyproject = (Get-FileHash -LiteralPath $Pyproject).Hash; constraints = $c }
+}
+
+function Test-InstallCurrent {
+    # 'ok', or a Thai reason why Install.bat must run first.
+    $state = Get-VenvState
+    if ($state -eq 'missing') { return 'ยังไม่ได้ติดตั้งโปรแกรมบนเครื่องนี้' }
+    if ($state -eq 'broken') { return 'สภาพแวดล้อม .venv เสีย (เช่น ย้ายมาจากเครื่องอื่น หรือถอน Python ออกแล้ว)' }
+    if (-not (Test-Path -LiteralPath $Marker)) { return 'ยังไม่มีบันทึกการติดตั้งรุ่นใหม่ ต้องตรวจแพ็กเกจหนึ่งครั้ง' }
+    try { $saved = Get-Content -LiteralPath $Marker -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return 'บันทึกการติดตั้งอ่านไม่ได้' }
+    $now = Get-InstallFingerprint
+    if ($saved.pyproject -ne $now.pyproject -or $saved.constraints -ne $now.constraints) {
+        return 'โค้ดถูกอัปเดตและต้องใช้แพ็กเกจที่เปลี่ยนไป'
+    }
+    return 'ok'
+}
+
+function Start-InstallLog {
+    $logs = Join-Path $ProjectRoot 'logs'
+    New-Item -ItemType Directory -Force -Path $logs | Out-Null
+    Get-ChildItem -LiteralPath $logs -Filter 'install-*.log' | Sort-Object Name -Descending | Select-Object -Skip 9 |
+        Remove-Item -Force -ErrorAction SilentlyContinue
+    $script:LogPath = Join-Path $logs ('install-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
+    try { Start-Transcript -LiteralPath $script:LogPath -Force | Out-Null } catch { $script:LogPath = $null }
+}
+
+function Get-PipCause([string]$Text) {
+    if ($Text -match 'Errno 28|No space left|not enough space') { return 'ดิสก์เต็ม ให้ลบไฟล์ที่ไม่ใช้แล้วลองใหม่' }
+    if ($Text -match 'NewConnectionError|Failed to establish|getaddrinfo|ProxyError|ConnectTimeout|ReadTimeout|SSLError|Temporary failure') {
+        return 'เชื่อมต่ออินเทอร์เน็ตไม่ได้ ตรวจอินเทอร์เน็ตหรือพร็อกซี แล้วลองใหม่' }
+    if ($Text -match 'No matching distribution|Could not find a version') {
+        return 'ไม่พบแพ็กเกจรุ่นที่ต้องใช้สำหรับ Python รุ่นนี้ หรือเชื่อมต่ออินเทอร์เน็ตไม่ได้' }
+    if ($Text -match 'Permission denied|Access is denied|WinError 5') { return 'ไฟล์ถูกใช้อยู่หรือไม่มีสิทธิ์เขียน ปิดโปรแกรม MT LINE Sticker Studio ทุกหน้าต่างแล้วลองใหม่' }
+    return 'ดูรายละเอียดด้านบนหรือในบันทึกการติดตั้ง'
+}
+
+function Invoke-Setup {
+    Start-InstallLog
+    Write-Host 'ติดตั้ง / อัปเดต MT LINE Sticker Studio' -ForegroundColor Green
+    Write-Host "โฟลเดอร์: $ProjectRoot"
+
+    Write-Step 1 'ตรวจเครื่อง'
+    if (-not [Environment]::Is64BitOperatingSystem) { Stop-Studio 'ต้องใช้ Windows แบบ 64 บิต' }
+    try { $probe = Join-Path $ProjectRoot ('.write-test-' + [guid]::NewGuid().ToString('N')); Set-Content -LiteralPath $probe -Value 'x'; Remove-Item -LiteralPath $probe }
+    catch { Stop-Studio "เขียนไฟล์ในโฟลเดอร์นี้ไม่ได้: $ProjectRoot`nย้ายโฟลเดอร์โปรแกรมไปไว้ที่ที่เขียนได้ (เช่น D:\MTLineSticker) ไม่ต้อง Run as administrator" }
+    $synced = $ProjectRoot -match '(?i)\\(OneDrive[^\\]*|Google ?Drive|My Drive|Dropbox)(\\|$)' -or
+              ($env:OneDrive -and $ProjectRoot.StartsWith($env:OneDrive, [StringComparison]::OrdinalIgnoreCase))
+    if ($synced) {
+        Write-Host 'คำเตือน: โฟลเดอร์นี้อยู่ในโฟลเดอร์ที่ซิงก์ขึ้นคลาวด์ (Google Drive / OneDrive / Dropbox)' -ForegroundColor Yellow
+        Write-Host '.venv มีไฟล์หลายพันไฟล์ การซิงก์จะช้าและอาจทำให้ไฟล์เสีย แนะนำให้ย้ายโฟลเดอร์โปรแกรมไปไว้บนไดรฟ์ในเครื่อง' -ForegroundColor Yellow
+        if (-not (Ask-YesNo 'ติดตั้งต่อในโฟลเดอร์นี้หรือไม่?' $true)) { Stop-Studio 'ยกเลิกการติดตั้งแล้ว' }
+    }
+    Write-Host 'ผ่าน'
+
+    Write-Step 2 'ตรวจ Python (ต้องมีคำสั่ง py)'
+    $state = Get-VenvState
+    $runtime = $null
+    if ($state -ne 'ok') {
+        $all = @()
+        foreach ($py in Find-PyCommand) {
+            Write-Host "พบคำสั่ง py: $py"
+            $all += @((Get-PyRuntimes $py).Runtimes)
+        }
+        $result = [pscustomobject]@{ Runtimes = @($all | Sort-Object Path -Unique) }
+        $runtime = Select-Runtime $result.Runtimes
+        if (-not $runtime) {
+            $seen = if ($result.Runtimes) { ($result.Runtimes | ForEach-Object { '  ' + $_.Text + '  ' + $_.Path }) -join "`n" } else { '  (ไม่พบ)' }
+            Stop-Studio ("ไม่พบ Python ที่ใช้ได้ ต้องเป็นแบบ 64 บิต รุ่น 3.$MinMinor ขึ้นไป (แนะนำ 3.$PreferredMinor)`n" +
+                "Python ที่พบในเครื่อง:`n$seen`n" +
+                "ติดตั้ง Python รุ่นที่ใช้ได้จาก https://www.python.org/downloads/ แล้วตรวจด้วย py -0 จากนั้นดับเบิลคลิก Install.bat อีกครั้ง")
+        }
+        Write-Host ('ใช้ Python ' + $runtime.Text + ': ' + $runtime.Path)
+    } else {
+        Write-Host ('ใช้ Python ใน .venv: ' + (Test-Probe $Python).Text)
+    }
+
+    Write-Step 3 'เตรียมสภาพแวดล้อม .venv'
+    if ($state -eq 'broken') {
+        $backup = $Venv + '-broken-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
+        try { Rename-Item -LiteralPath $Venv -NewName (Split-Path -Leaf $backup) }
+        catch { Stop-Studio "เปลี่ยนชื่อ .venv ที่เสียไม่ได้ (อาจมีโปรแกรมเปิดใช้อยู่) ปิดโปรแกรมทุกหน้าต่างแล้วลองใหม่" }
+        Write-Host "พบ .venv ที่เสีย เก็บไว้เป็น $(Split-Path -Leaf $backup) (ลบทิ้งเองได้ภายหลัง) และสร้างใหม่" -ForegroundColor Yellow
+        $state = 'missing'
+    }
+    if ($state -eq 'missing') {
+        $r = Invoke-Native $runtime.Path @('-m', 'venv', $Venv)
+        if ($r.Code -ne 0 -or (Get-VenvState) -ne 'ok') { Stop-Studio 'สร้าง .venv ไม่สำเร็จ ดูรายละเอียดด้านบน' }
+        Write-Host 'สร้าง .venv ใหม่แล้ว'
+    } else {
+        Write-Host 'มี .venv อยู่แล้ว ใช้ต่อและอัปเดตแพ็กเกจ'
+    }
+
+    Write-Step 4 'ติดตั้งแพ็กเกจ (ครั้งแรกใช้เวลาหลายนาที ต้องต่ออินเทอร์เน็ต)'
+    $pipArgs = @('-m', 'pip', 'install', '--disable-pip-version-check', '-e', './engine[desktop]')
+    if ($Upgrade) {
+        $pipArgs += '--upgrade'
+        Write-Host 'โหมด -Upgrade: ใช้แพ็กเกจรุ่นใหม่ล่าสุด ไม่ใช้รุ่นที่ล็อกไว้ (สำหรับทดสอบเท่านั้น)' -ForegroundColor Yellow
+    } elseif (Test-Path -LiteralPath $Constraints) {
+        $pipArgs += @('-c', $Constraints)
+    }
+    $r = Invoke-Native $Python $pipArgs
+    if ($r.Code -ne 0) { Stop-Studio ('ติดตั้งแพ็กเกจไม่สำเร็จ: ' + (Get-PipCause $r.Text) + "`nแก้แล้วดับเบิลคลิก Install.bat อีกครั้ง ข้อมูลเดิมไม่หาย") }
+
+    Write-Step 5 'ตรวจการติดตั้ง'
+    $r = Invoke-Native $Python @('-m', 'pip', 'check', '--disable-pip-version-check')
+    if ($r.Code -ne 0) { Stop-Studio 'แพ็กเกจไม่เข้ากัน (pip check) ดูรายละเอียดด้านบน' }
+    $r = Invoke-Native $Python @('-m', 'line_sticker_pipeline.ui', '--smoke-test')
+    if ($r.Code -ne 0) { Stop-Studio 'ทดสอบเปิดหน้าต่างโปรแกรมไม่ผ่าน ดูรายละเอียดด้านบน' }
+    $fingerprint = Get-InstallFingerprint
+    $info = [ordered]@{ python = (Test-Probe $Python).Text; pyproject = $fingerprint.pyproject; constraints = $fingerprint.constraints;
+                        upgrade = [bool]$Upgrade; installed = (Get-Date).ToString('s') }
+    $info | ConvertTo-Json | Set-Content -LiteralPath $Marker -Encoding UTF8
+    if ($Upgrade) {
+        Write-Host "`nติดตั้งรุ่นใหม่ล่าสุดแล้ว ถ้าทดสอบผ่าน ให้บันทึกรุ่นใหม่ลง engine\constraints-windows.txt ตามคู่มือผู้พัฒนา" -ForegroundColor Yellow
+    }
+    Write-Host "`nติดตั้งเสร็จ เปิดโปรแกรมด้วย Start.bat" -ForegroundColor Green
+    if ($script:LogPath) { Write-Host "บันทึกการติดตั้ง: $script:LogPath" }
 }
 
 function Invoke-StudioPython {
     param([string[]]$PythonArgs)
-    if (-not (Test-Path -LiteralPath $Python)) {
-        throw 'Root .venv is missing. Run Install.bat first.'
-    }
+    if ((Get-VenvState) -ne 'ok') { Stop-Studio 'ยังไม่ได้ติดตั้ง หรือ .venv เสีย ให้ดับเบิลคลิก Install.bat' }
     & $Python @PythonArgs
     if ($LASTEXITCODE -ne 0) { throw "Python exited with code $LASTEXITCODE. See the error above." }
 }
@@ -45,40 +257,29 @@ function Read-PathValue {
 function Invoke-StudioAction {
     param([string]$Selected)
     switch ($Selected) {
-        'Setup' {
-            $manager = Find-PythonManager
-            Write-Host ('Using Python Install Manager: ' + $manager)
-            if (-not (Test-Path -LiteralPath $Python)) {
-                if (Test-Path -LiteralPath (Join-Path $ProjectRoot '.venv')) {
-                    throw 'Root .venv exists but has no Windows Python. Repair it before setup.'
-                }
-                $bootstrapCommand = $manager
-                $bootstrapArgs = @('-3')
-                $probe = & $bootstrapCommand @bootstrapArgs -c "import sys, struct; print('MT_PYTHON_OK' if sys.version_info >= (3,11) and struct.calcsize('P') == 8 else 'UNSUPPORTED')"
-                if ($LASTEXITCODE -ne 0 -or $probe -notcontains 'MT_PYTHON_OK') {
-                    throw 'A 64-bit Python 3.11+ runtime is required. Run py install 3.14 using Python Install Manager, then retry Install.bat.'
-                }
-                & $bootstrapCommand @bootstrapArgs -m venv (Join-Path $ProjectRoot '.venv')
-                if ($LASTEXITCODE -ne 0) { throw 'Install Python 3.11 or newer, then retry setup.' }
-            }
-            Invoke-StudioPython -PythonArgs @('-c', "import sys, struct; assert sys.version_info >= (3,11) and struct.calcsize('P') == 8, '64-bit Python 3.11 or newer is required'")
-            Invoke-StudioPython -PythonArgs @('-m', 'pip', 'install', '-e', './engine[desktop]')
-            Invoke-StudioPython -PythonArgs @('-m', 'pip', 'check')
-            Invoke-StudioPython -PythonArgs @('-m', 'line_sticker_pipeline.ui', '--smoke-test')
-            Write-Host 'Setup complete.' -ForegroundColor Green
-        }
+        'Setup' { Invoke-Setup }
         'Check' {
-            Write-Host ('Python Install Manager: ' + (Find-PythonManager))
+            Write-Host ('คำสั่ง py: ' + ((Find-PyCommand) -join ', '))
+            Write-Host ('สถานะการติดตั้ง: ' + (Test-InstallCurrent))
             Invoke-StudioPython -PythonArgs @('-c', "import sys, cv2, PIL, numpy, PySide6; import line_sticker_pipeline.config; print(sys.executable); print('Environment OK')")
         }
         'Desktop' {
-            Write-Host 'Opening Sticker Studio. If dependencies are missing, run Setup once.'
+            $reason = Test-InstallCurrent
+            if ($reason -ne 'ok') {
+                Write-Host "ต้องติดตั้ง / อัปเดตก่อนเปิดโปรแกรม: $reason" -ForegroundColor Yellow
+                if ($NoPause) { Stop-Studio 'ให้ดับเบิลคลิก Install.bat ก่อน' }
+                if (-not (Ask-YesNo 'ติดตั้ง / อัปเดตตอนนี้เลยหรือไม่?' $true)) { Stop-Studio 'ยังไม่ได้เปิดโปรแกรม ให้ดับเบิลคลิก Install.bat ก่อน' }
+                Invoke-Setup
+                try { Stop-Transcript | Out-Null } catch {}
+                $script:LogPath = $null
+            }
+            Write-Host 'กำลังเปิด MT LINE Sticker Studio…'
             $desktopArgs = @('-m', 'line_sticker_pipeline.ui')
             if ($SmokeTest) { $desktopArgs += '--smoke-test' }
             Invoke-StudioPython -PythonArgs $desktopArgs
         }
         'Test' {
-            Invoke-StudioPython -PythonArgs @('-m', 'pip', 'install', '-e', './engine[test]')
+            Invoke-StudioPython -PythonArgs @('-m', 'pip', 'install', '-e', './engine[test]', '-c', $Constraints)
             Invoke-StudioPython -PythonArgs @('-m', 'pytest', '-c', 'engine/pyproject.toml', 'engine/tests', '-q')
         }
         'Process' {
@@ -112,6 +313,8 @@ function Invoke-StudioAction {
     }
 }
 
+# Dot-sourcing (tests) loads the functions only.
+if ($MyInvocation.InvocationName -eq '.') { return }
 $resultCode = 0
 try {
     if ($Action -eq 'Menu') {
@@ -134,9 +337,15 @@ try {
         Invoke-StudioAction $Action
     }
 } catch {
-    Write-Host $_.Exception.Message -ForegroundColor Red
+    Write-Host ''
+    if ($_.Exception -is [StudioStop]) { Write-Host $_.Exception.Message -ForegroundColor Red }
+    else {
+        Write-Host ('เกิดข้อผิดพลาด: ' + $_.Exception.Message) -ForegroundColor Red
+        if ($script:LogPath) { Write-Host "บันทึกการติดตั้ง: $script:LogPath" }
+    }
     $resultCode = 1
 } finally {
-    if (-not $NoPause -and $Action -ne 'Menu' -and ($Action -ne 'Desktop' -or $resultCode -ne 0)) { [void](Read-Host 'Press Enter to close') }
+    if ($script:LogPath) { try { Stop-Transcript | Out-Null } catch {} }
+    if (-not $NoPause -and $Action -ne 'Menu' -and ($Action -ne 'Desktop' -or $resultCode -ne 0)) { [void](Read-Host 'กด Enter เพื่อปิดหน้าต่างนี้') }
 }
 exit $resultCode
