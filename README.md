@@ -1,7 +1,7 @@
 # MTLineSticker
 
 ## Sticker preparation application
-Windows quick start: use `Install.bat` once, then `Start.bat`. Setup requires the `py` command (Python Install Manager or the classic launcher) with a 64-bit Python 3.12+ (3.14 preferred); it never installs Python. Packages are pinned by `engine/constraints-windows.txt`, `Start.bat` re-runs setup when they change, and each setup writes `logs/install-*.log` ([design](docs/architecture/INSTALL_WORKFLOW_DESIGN.md)). Use the existing repository-root `.venv` for all Python commands; scripts do not create `engine/.venv`. Developer helper launchers live under `tools/launchers/`.
+Windows quick start: double-click `Start.bat`; the first time it asks to install (Enter) and then opens the program. `Install.bat` is only for reinstalling or repairing without opening the program. Setup requires the `py` command (Python Install Manager or the classic launcher) with a 64-bit Python 3.12+ (3.14 preferred); it never installs Python. Packages are pinned by `engine/constraints-windows.txt`, `Start.bat` re-runs setup when they change, and each setup writes `logs/install-*.log` ([design](docs/architecture/INSTALL_WORKFLOW_DESIGN.md)). Use the existing repository-root `.venv` for all Python commands; scripts do not create `engine/.venv`. Developer helper launchers live under `tools/launchers/`.
 
 Input: sticker sheets either with printed frames (Grid mode) or without frames, i.e. white die-cut outlines on a flat sheet colour (Unframed mode). Output: individually validated transparent PNG stickers, prepared 370×320 plus natural cut, exported as a reviewed collection after per-sticker approval.
 
