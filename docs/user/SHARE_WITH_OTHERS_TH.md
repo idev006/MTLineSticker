@@ -1,48 +1,74 @@
-# ส่งโปรแกรมให้ผู้อื่นติดตั้ง (คัดลอกโฟลเดอร์)
+# ส่งโปรแกรมให้ผู้อื่นติดตั้ง
 
 คู่มือสั้นสำหรับเจ้าของโปรแกรม ปรับปรุง 2026-12-01
 
-## 1. คัดลอกโฟลเดอร์ (ฝั่งเรา)
+โปรแกรมนี้ **ไม่ใช้ PyInstaller / ไม่มี EXE** ส่งเป็น ZIP ของซอร์สโค้ด ผู้รับติดตั้ง Python เองแล้วกด Start.bat โปรแกรมจะติดตั้งแพ็กเกจให้
 
-เปิด PowerShell แล้ววางคำสั่งนี้ แก้ `D:\ส่งให้\MTLineSticker` เป็นปลายทางที่ต้องการ:
+## 1. ใส่อะไรใน ZIP
 
-```powershell
-robocopy "F:\programming\python\MTLineSticker" "D:\ส่งให้\MTLineSticker" /E /XD .git .venv ".venv-broken-*" output results logs out "New folder" __pycache__ .pytest_cache "*.egg-info" /XF openrouter.toml preset.json *.log
+ใส่เฉพาะสิ่งที่โปรแกรมต้องใช้ (ราว 70 ไฟล์ ZIP ราว 225 KB):
+
+```
+MTLineSticker\
+  Start.bat                        เปิดโปรแกรม (ครั้งแรกติดตั้งให้)
+  Install.bat                      ติดตั้งซ้ำ / ซ่อม
+  README-TH.txt                    วิธีติดตั้งสั้น ๆ
+  engine\pyproject.toml            รายการแพ็กเกจ
+  engine\constraints-windows.txt   รุ่นแพ็กเกจที่ทดสอบแล้ว
+  engine\tools\studio_launcher.ps1 ตัวติดตั้ง / เปิดโปรแกรม
+  engine\src\                      โค้ดโปรแกรม (ไม่เอา __pycache__, *.egg-info)
+  docs\user\                       คู่มือ F1 และตัวอย่างพรอมป์ต์ (ไม่เอาไฟล์คู่มือนี้)
 ```
 
-คำสั่งนี้ไม่คัดลอก:
+**ห้ามใส่:**
 
 | ไม่ส่ง | เหตุผล |
 |---|---|
-| `openrouter.toml` | **มี API key ของเรา ห้ามส่งเด็ดขาด** |
-| `.venv`, `.venv-broken-*` | ใช้ข้ามเครื่องไม่ได้ และใหญ่หลาย GB |
-| `output`, `results`, `sets\*\out`, `logs` | งานและผลลัพธ์ของเรา |
-| `preset.json`, `New folder` | ไฟล์ส่วนตัว |
-| `.git` | ผู้ใช้ไม่ต้องใช้ |
+| `openrouter.toml` | **มี API key ของเรา** |
+| `sets\`, `data\`, `assets\`, `contracts\`, `gate-reports\` | ชุดสติกเกอร์และข้อมูลงานของเรา โปรแกรมไม่ต้องใช้ |
+| `.venv`, `output`, `results`, `logs`, `preset.json` | ใช้ข้ามเครื่องไม่ได้ / งานและไฟล์ส่วนตัว |
+| `.git`, `.github`, `engine\tests`, `tools`, `scripts`, `AI_HANDOFF.md` | ของผู้พัฒนา |
+
+## 2. สร้าง ZIP (คัดลอกคำสั่งทั้งก้อนไปวางใน PowerShell)
+
+ได้ไฟล์ `MTLineSticker-ปีเดือนวัน.zip` บน Desktop
+
+```powershell
+$src = 'F:\programming\python\MTLineSticker'
+$out = [Environment]::GetFolderPath('Desktop')
+$stage = Join-Path $env:TEMP 'MTLineSticker-share\MTLineSticker'
+$zip = Join-Path $out ('MTLineSticker-' + (Get-Date -Format 'yyyyMMdd') + '.zip')
+Remove-Item (Split-Path $stage) -Recurse -Force -ErrorAction SilentlyContinue
+robocopy $src $stage Start.bat Install.bat README-TH.txt /NJH /NJS /NFL /NDL | Out-Null
+robocopy "$src\engine" "$stage\engine" pyproject.toml constraints-windows.txt /NJH /NJS /NFL /NDL | Out-Null
+robocopy "$src\engine\tools" "$stage\engine\tools" studio_launcher.ps1 /NJH /NJS /NFL /NDL | Out-Null
+robocopy "$src\engine\src" "$stage\engine\src" /E /XD __pycache__ *.egg-info /NJH /NJS /NFL /NDL | Out-Null
+robocopy "$src\docs\user" "$stage\docs\user" *.html *.md /XF SHARE_WITH_OTHERS_TH.md /NJH /NJS /NFL /NDL | Out-Null
+Remove-Item $zip -ErrorAction SilentlyContinue
+tar.exe -a -c -f $zip -C (Split-Path $stage) MTLineSticker
+Remove-Item (Split-Path $stage) -Recurse -Force
+"ZIP: $zip"
+```
+
+ใช้ `tar.exe` (มีใน Windows 10/11) แทนคลิกขวาบีบอัด เพราะได้ ZIP มาตรฐานที่แตกได้ทุกโปรแกรม
 
 ตรวจก่อนส่ง:
-- [ ] ในโฟลเดอร์ปลายทาง **ไม่มี** `openrouter.toml`
-- [ ] มี `Start.bat` และ `README-TH.txt`
-- [ ] ขนาดราว 10 MB (ถ้าหลายร้อย MB แปลว่ามีอะไรติดไป)
+- [ ] ZIP ขนาดราว 200–300 KB (ถ้าเป็น MB แปลว่ามีอะไรเกินติดไป)
+- [ ] เปิดดูใน ZIP: มี `Start.bat` ไม่มี `openrouter.toml` ไม่มี `sets`
 
-จากนั้นบีบเป็น ZIP (คลิกขวา → บีบอัดเป็น ZIP) หรือใส่แฟลชไดรฟ์ ส่งให้ผู้รับ
-
-ทดสอบเมื่อ 2026-12-01: ได้ 927 ไฟล์ ตรงกับไฟล์ใน git ทุกไฟล์ ขนาด 8 MB
-
-## 2. บอกผู้รับ (ส่งข้อความนี้ไปด้วย)
+## 3. ข้อความส่งให้ผู้รับ
 
 1. ใช้ Windows 64 บิต และต่ออินเทอร์เน็ตตอนติดตั้งครั้งแรก
 2. ติดตั้ง Python 3.12 ขึ้นไป (แนะนำ 3.14) จาก https://www.python.org/downloads/
 3. เปิด PowerShell พิมพ์ `py -0` ต้องเห็นรุ่น 3.12 ขึ้นไป
 4. แตก ZIP ไว้บนไดรฟ์ในเครื่อง เช่น `D:\MTLineSticker` (ไม่ใช่ใน Google Drive / OneDrive และห้ามเปิดจากภายใน ZIP)
-5. ดับเบิลคลิก **Start.bat** → กด Enter เพื่อติดตั้ง → รอ 5 ขั้น (ราว 3–15 นาที ตามความเร็วเน็ต) → โปรแกรมเปิดเอง
+5. ดับเบิลคลิก **Start.bat** → กด Enter เพื่อติดตั้ง → รอ 5 ขั้น (ดาวน์โหลดราว 230 MB ใช้ 3–15 นาที) → โปรแกรมเปิดเอง
 6. ครั้งต่อไปดับเบิลคลิก Start.bat อย่างเดียว
 7. กด F1 ในโปรแกรมเพื่อเปิดคู่มือ เริ่มที่ "เริ่มใช้งานเร็ว"
 
-ถ้าติดตั้งไม่ผ่าน ให้ผู้รับส่งไฟล์ในโฟลเดอร์ `logs\install-….log` กลับมาให้ดู
+ถ้าติดตั้งไม่ผ่าน ให้ส่งไฟล์ในโฟลเดอร์ `logs\install-….log` กลับมา
+ถ้าต้องใช้ฟีเจอร์ที่เรียก OpenRouter ให้สร้าง `openrouter.toml` ด้วย key ของผู้รับเอง
 
-ถ้าผู้รับต้องใช้ฟีเจอร์ที่เรียก OpenRouter ให้สร้าง `openrouter.toml` ด้วย key ของผู้รับเอง
+## 4. ส่งรุ่นใหม่ภายหลัง
 
-## 3. ส่งรุ่นใหม่ภายหลัง
-
-คัดลอกด้วยคำสั่งเดิมไปโฟลเดอร์ใหม่แล้วส่งไป ผู้รับวางทับโฟลเดอร์เดิมได้ (`.venv`, `output` และงานของผู้รับไม่อยู่ในชุดที่ส่ง จึงไม่ถูกทับ) แล้วเปิด Start.bat ถ้าแพ็กเกจเปลี่ยน โปรแกรมจะถามให้ติดตั้งเพิ่มเอง
+สร้าง ZIP ใหม่ด้วยคำสั่งเดิม ผู้รับแตกทับโฟลเดอร์เดิมได้ (`.venv` และงานของผู้รับไม่อยู่ใน ZIP จึงไม่ถูกทับ) แล้วเปิด Start.bat ถ้าแพ็กเกจเปลี่ยน โปรแกรมจะถามให้ติดตั้งเพิ่มเอง
