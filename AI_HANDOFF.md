@@ -54,6 +54,7 @@ Batch processing copies a project snapshot into a Qt worker and dispatches enabl
 - **Tests and the user's settings:** `engine/tests/conftest.py` redirects QSettings to a per-test INI. New UI modules that create QSettings must be added to its `_UI_MODULES` list.
 - **`project.update()` replaces job objects.** Re-fetch with `project.job(id)` after updating; stale references read old values.
 - **Scripts that start batch processing need an `if __name__ == '__main__':` guard.** Spawned workers re-import the main script; without the guard the script runs again inside every worker.
+- **Start.bat opens the program with `.venv\Scripts\pythonw.exe`** (`Start-DesktopWindow`), so the console closes and cannot take the program down. stderr goes to `logs/desktop-*.log` (last 5); a crash within 3 s is shown in the console. `-SmokeTest` still runs `python.exe` in the foreground.
 - **OS light/dark theme:** Qt's default `windows11` style follows the Windows setting, including live switches. Never call `setStyle`, `setPalette` or `setColorScheme` on the app (`test_os_theme.py` checks). Panels drawn by hand use the widget palette (see `ProofCanvas.THEME`); user-chosen proof backgrounds stay fixed.
 - **New settings:** add the key to `settings_layout.LAYOUT` (tab, advanced, sheet type) and to the `names` dict in `SettingsForm`; the form asserts both match. Whole-sheet keys also go in `SHEET_SCOPED_CONFIG_FIELDS`.
 
@@ -81,7 +82,7 @@ Batch processing copies a project snapshot into a Qt worker and dispatches enabl
 
 | Gate | Status | Evidence / limit |
 |---|---|---|
-| Engine test suite | **PASS** | `445 passed, 10 skipped` from `.venv\Scripts\python.exe -m pytest engine/tests -q`. The skips need private fixtures or a live OpenRouter call; they are not claimed as verified. |
+| Engine test suite | **PASS** | `446 passed, 10 skipped` from `.venv\Scripts\python.exe -m pytest engine/tests -q`. The skips need private fixtures or a live OpenRouter call; they are not claimed as verified. |
 | Every Desktop function, real sets | **PASS 26/26** | `engine\tools\desktop_e2e.py` on คุณย่าของเรา No.1 and No.2. It covers: import, Inspect / Unframed switch, run, cancel / resume / retry, preview, reprocess, editor, history, presets, background picker, scoped cleanup, save / open, blocked and full export (40 + 40), canvas export, help, about, and the close prompt. |
 | Image editor tools | **PASS** | Every tool driven with real mouse events offscreen; manual pocket removal also done in the visible app on No.2. |
 | Thai interface on screen | **PASS (rendered + live app)** | Real Windows renders in `output/ui-audit-20261130/thai-ui/`; the owner's app shows Thai menus, dialogs and Qt buttons. |

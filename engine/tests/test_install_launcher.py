@@ -96,7 +96,25 @@ def test_no_suitable_runtime_lists_what_was_found(tmp_path):
     bin_dir = fake_py(tmp_path, ' -V:3.10          C:\\Missing\\python.exe\n')
     code, out = run(root, 'Setup', env_with([bin_dir]))
     assert code == 1 and 'ไม่พบ Python ที่ใช้ได้' in out and '(ไม่พบ)' in out
+    assert 'py install 3.14' in out                                # Install Manager without a runtime
     assert not (root / '.venv').exists()
+
+
+def test_desktop_opens_detached_and_reports_an_early_crash(tmp_path):
+    root = project(tmp_path)
+    python = str(BASE_PYTHON).replace("'", "''")
+    out = dot_source(root, f"$p = Start-DesktopWindow '{python}' @('-c', 'import time; time.sleep(30)') 1500; "
+                           "'RUNNING=' + (-not $p.HasExited); Stop-Process -Id $p.Id", env_with([]))
+    assert 'RUNNING=True' in out                                   # still open: the console may close
+    script = root / 'engine' / 'tools' / LAUNCHER.name
+    command = (f"[Console]::OutputEncoding=[Text.Encoding]::UTF8; . '{script}'; "
+               f"try {{ Start-DesktopWindow '{python}' @('-c', 'import sys; sys.stderr.write(\"boom here\"); sys.exit(3)') 5000 }} "
+               "catch { $_.Exception.Message }")
+    result = subprocess.run(['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', command],
+                            capture_output=True, env=env_with([]), timeout=120)
+    text = result.stdout.decode('utf-8', 'replace')
+    assert 'โปรแกรมเปิดไม่ขึ้น (รหัส 3)' in text and 'boom here' in text and 'desktop-' in text
+    assert len(list((root / 'logs').glob('desktop-*.log'))) == 2
 
 
 @pytest.mark.skipif(sys.version_info < (3, 12), reason='installer requires Python 3.12+')

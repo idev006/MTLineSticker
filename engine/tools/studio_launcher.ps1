@@ -192,7 +192,10 @@ function Invoke-Setup {
             $seen = if ($result.Runtimes) { ($result.Runtimes | ForEach-Object { '  ' + $_.Text + '  ' + $_.Path }) -join "`n" } else { '  (ไม่พบ)' }
             Stop-Studio ("ไม่พบ Python ที่ใช้ได้ ต้องเป็นแบบ 64 บิต รุ่น 3.$MinMinor ขึ้นไป (แนะนำ 3.$PreferredMinor)`n" +
                 "Python ที่พบในเครื่อง:`n$seen`n" +
-                "ติดตั้ง Python รุ่นที่ใช้ได้จาก https://www.python.org/downloads/ แล้วตรวจด้วย py -0 จากนั้นดับเบิลคลิก Install.bat อีกครั้ง")
+                "วิธีแก้:`n" +
+                "- ถ้าเครื่องมี Python Install Manager: เปิด PowerShell แล้วพิมพ์ py install 3.$PreferredMinor`n" +
+                "- หรือติดตั้ง Python จาก https://www.python.org/downloads/`n" +
+                "ตรวจด้วย py -0 ต้องเห็นรุ่น 3.$MinMinor ขึ้นไป จากนั้นดับเบิลคลิก Start.bat อีกครั้ง")
         }
         Write-Host ('ใช้ Python ' + $runtime.Text + ': ' + $runtime.Path)
     } else {
@@ -250,6 +253,28 @@ function Invoke-StudioPython {
     if ($LASTEXITCODE -ne 0) { throw "Python exited with code $LASTEXITCODE. See the error above." }
 }
 
+function Start-DesktopWindow {
+    # Opens the program with pythonw (no console), so this window can close
+    # and cannot take the program down with it. If the program stops within
+    # $WaitMs, its error output is shown here instead.
+    param([string]$Exe, [string[]]$Arguments, [int]$WaitMs = 3000)
+    $logs = Join-Path $ProjectRoot 'logs'
+    New-Item -ItemType Directory -Force -Path $logs | Out-Null
+    # One file per launch: a second open copy of the program keeps its own file in use.
+    Get-ChildItem -LiteralPath $logs -Filter 'desktop-*.log' | Sort-Object Name -Descending | Select-Object -Skip 4 |
+        Remove-Item -Force -ErrorAction SilentlyContinue
+    $errorLog = Join-Path $logs ('desktop-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '.log')
+    $quoted = @($Arguments | ForEach-Object { '"' + ($_ -replace '"', '\"') + '"' })
+    $process = Start-Process -FilePath $Exe -ArgumentList $quoted -WorkingDirectory $ProjectRoot `
+        -RedirectStandardError $errorLog -PassThru
+    [void]$process.Handle                         # keeps ExitCode readable on Windows PowerShell 5.1
+    if (-not $process.WaitForExit($WaitMs)) { return $process }
+    if ($process.ExitCode -eq 0) { return $process }
+    $text = if (Test-Path -LiteralPath $errorLog) { (Get-Content -LiteralPath $errorLog -Raw -Encoding UTF8) } else { '' }
+    Stop-Studio ("โปรแกรมเปิดไม่ขึ้น (รหัส $($process.ExitCode))`n" + "$text".Trim() +
+        "`nบันทึกข้อผิดพลาด: $errorLog`nลองดับเบิลคลิก Install.bat เพื่อซ่อมการติดตั้ง")
+}
+
 function Read-PathValue {
     param([string]$Prompt, [string]$Default)
     $value = Read-Host "$Prompt [$Default]"
@@ -277,9 +302,13 @@ function Invoke-StudioAction {
                 $script:LogPath = $null
             }
             Write-Host 'กำลังเปิด MT LINE Sticker Studio…'
-            $desktopArgs = @('-m', 'line_sticker_pipeline.ui')
-            if ($SmokeTest) { $desktopArgs += '--smoke-test' }
-            Invoke-StudioPython -PythonArgs $desktopArgs
+            if ($SmokeTest) {                     # checks print to this console
+                Invoke-StudioPython -PythonArgs @('-m', 'line_sticker_pipeline.ui', '--smoke-test')
+            } else {
+                if ((Get-VenvState) -ne 'ok') { Stop-Studio 'ยังไม่ได้ติดตั้ง หรือ .venv เสีย ให้ดับเบิลคลิก Install.bat' }
+                [void](Start-DesktopWindow (Join-Path $Venv 'Scripts/pythonw.exe') @('-m', 'line_sticker_pipeline.ui'))
+                Write-Host 'เปิดโปรแกรมแล้ว หน้าต่างนี้จะปิดเอง'
+            }
         }
         'Test' {
             Invoke-StudioPython -PythonArgs @('-m', 'pip', 'install', '-e', './engine[test]', '-c', $Constraints)

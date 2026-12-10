@@ -799,3 +799,15 @@ Owner request: the program should use the theme set in the OS.
 - Unchanged on purpose: user-chosen proof backgrounds (white, black, checker, custom) and overlay colours drawn on images (guides, selections), which must look the same in both themes.
 
 Tests: new `test_os_theme.py` (3). `test_ui_audit_fixes.py` now expects the theme panel. Rendered with Windows fonts in light, dark and a live light→dark switch (`output/theme-20261201/`) and reviewed. Not checked: every secondary dialog in dark mode with real sheets loaded (mask editor, compare, canvas export).
+
+## 2026-12-10 — Launcher review for a PC with Python Install Manager
+
+Owner request: check the install and start scripts for another PC that has `py` (Python Install Manager). Reviewed by reading the code; the owner asked not to run installs for reviews. (An earlier ZIP install in a Thai-named, internet-marked folder had already passed in 146 s before that request.)
+
+Changes from the review:
+1. `Start.bat` opens the program with `pythonw.exe` through `Start-DesktopWindow` and lets its console close, so closing the console no longer closes the program. If the program exits non-zero within 3 s, the console stays with the error text; stderr is kept in `logs/desktop-*.log` (last 5).
+2. "No usable Python" now also suggests `py install 3.14` for Install Manager users. The script still installs nothing itself.
+3. The sharing guide tells recipients to Unblock the ZIP, or to use More info → Run anyway, and to send `logs/desktop-*.log` if the program does not open.
+
+Tests: `test_install_launcher.py` 8 (new: detached start keeps running, early crash shows the error and log; the no-runtime message names `py install`).
+Not verified: a real double-click of Start.bat in Explorer (SmartScreen prompt, console closing). The detached launch was checked with a stand-in Python process, not the GUI.
