@@ -155,6 +155,21 @@ _MESSAGES += [
     (r'Possible background haze is heuristic\..*', _HAZE),
     (r'No reliable opaque foreground core; cleanup skipped\..*', 'ไม่มีแกนตัวงานที่ทึบพอ จึงไม่ลบฝ้า ' + _HAZE),
 ]
+_MESSAGES += [
+    (r'OpenRouter review failed: (.+)', lambda m: 'OpenRouter ตรวจไม่สำเร็จ: ' + thai_message(m[1])),
+    (r'OpenRouter is not set up', 'ยังไม่ได้ตั้งค่า OpenRouter กด ตั้งค่า OpenRouter… ในแท็บ ชีต'),
+    (r'Enter an OpenRouter API key', 'ยังไม่ได้ใส่ API key'),
+    (r'The API key contains spaces or unsupported characters', 'key มีช่องว่างหรืออักขระที่ใช้ไม่ได้ ให้คัดลอกใหม่ทั้งบรรทัด'),
+    (r'Enter a model as provider/model', 'ชื่อโมเดลต้องเป็นแบบ ผู้ให้บริการ/ชื่อโมเดล เช่น google/gemini-3.5-flash-lite'),
+    (r'OpenRouter rejected the API key', 'key ไม่ถูกต้องหรือถูกยกเลิกแล้ว'),
+    (r'The OpenRouter account has no credit left', 'เครดิตในบัญชี OpenRouter หมด'),
+    (r'The OpenRouter model is not available', 'โมเดลนี้ใช้ไม่ได้แล้ว เลือกโมเดลอื่นใน ตั้งค่า OpenRouter…'),
+    (r'OpenRouter is busy or the request limit was reached', 'OpenRouter ไม่ว่างหรือเรียกเกินจำนวนที่กำหนด ลองใหม่ภายหลัง'),
+    (r'Could not reach OpenRouter; check the internet connection', 'ติดต่อ OpenRouter ไม่ได้ ตรวจอินเทอร์เน็ต'),
+    (r'OpenRouter sent an unreadable answer', 'OpenRouter ส่งคำตอบที่อ่านไม่ได้'),
+    (r'OpenRouter sent an empty answer', 'โมเดลไม่ส่งคำตอบ ลองใหม่หรือเลือกโมเดลอื่น'),
+    (r'OpenRouter error (.+)', r'OpenRouter แจ้งข้อผิดพลาด: \1'),
+]
 _COMPILED = [(re.compile(pattern + r'\Z', re.S), template) for pattern, template in _MESSAGES]
 
 

@@ -75,6 +75,8 @@ class AboutDialog(QDialog):
         self.manual_button.setToolTip(str(manual_text_path()))
         self.manual_button.clicked.connect(self.open_manual)
         info.addRow('คู่มือ:', self.manual_button)
+        self.problem_button=QPushButton('แจ้งปัญหา…'); self.problem_button.clicked.connect(self.report_problem)
+        info.addRow('พบปัญหา:', self.problem_button)
         layout.addLayout(info)
 
         for text in (
@@ -90,6 +92,10 @@ class AboutDialog(QDialog):
     def _text(text):
         label=QLabel(text); label.setWordWrap(True); label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         return label
+
+    def report_problem(self):
+        from .problem_report import ProblemDialog
+        ProblemDialog(self).exec()
 
     def open_manual(self):
         path=manual_text_path()

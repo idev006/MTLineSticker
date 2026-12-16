@@ -24,15 +24,23 @@ def main():
     app = QApplication(sys.argv); app.setApplicationName(APP_NAME); app.setOrganizationName(ORG_NAME)
     from .thai_ui import install_qt_thai
     install_qt_thai(app)
+    from PySide6.QtCore import QTimer
+    from .paths import PathManager
+    smoke_test = '--smoke-test' in sys.argv
+    if not smoke_test:
+        from .problem_report import ErrorReporter
+        reporter = ErrorReporter().install()
     win = BatchWindow(); win.show()
-    if '--smoke-test' in sys.argv:
-        from PySide6.QtCore import QTimer
-        from .paths import PathManager
+    if not smoke_test:
+        reporter.window = win
+        win.enable_recovery(PathManager.config_dir() / 'recovery')
+        QTimer.singleShot(0, win.offer_recovery)
+    else:
         for name in ('USER_MANUAL_TH', 'STICKER_PROMPTS_TH'):
             if not PathManager.user_document(name).is_file(): raise FileNotFoundError('Missing manual: ' + name)
         QTimer.singleShot(250, app.quit)
     result = app.exec()
-    if '--smoke-test' in sys.argv and result == 0: print('Desktop smoke test passed', flush=True)
+    if smoke_test and result == 0: print('Desktop smoke test passed', flush=True)
     return result
 
 

@@ -386,6 +386,8 @@ WIP limit 2. Done: UI-ENGINE-GATE, UI-MODE-CONTROLS, UI-UNFRAMED-PREFLIGHT, UI-A
 | UNFRAMED-BG-MARKS | Background marks remove the clicked enclosed pocket in Unframed segmentation; protect wins; marks placed by position | Done — synthetic tests + No.2 sheet 5 check (scripted seeds) |
 | LINE-OUTPUT-KINDS | Canvas presets main 240×240 / tab 96×74 with per-kind validation; export asks when the count is not 8/16/24/32/40 | Done — `test_settings_layout.py` |
 | INSTALL-WORKFLOW | Install.bat: 5 Thai steps + log, py required (no Python install), Python 3.12+, pinned packages, broken .venv repair, Start.bat update check | Done — `test_install_launcher.py` + real fresh/reuse/stale/broken runs |
+| SAFE-PHASE1 | Recovery copies, warning before approvals are cleared, visible unexpected errors + problem report | Done — `test_recovery.py`, `test_problem_report.py`, hard-kill/restart run through `ui.main` |
+| OPENROUTER-SETUP | Settings window for key and model, key outside the program folder, check before AI runs, plain Thai service errors | Done — `test_openrouter_settings.py`; a live call with a real key is not run |
 | REALSET-OTHER-COLOURS | Run a green/blue sheet set through Unframed and review edges | Backlog |
 | UI-SMALL-STATUS | Status text after closing the editor without saving | Backlog |
 

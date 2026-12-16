@@ -6,6 +6,7 @@ settings of the person running them, so every QSettings created by the UI
 modules is redirected to a per-test INI file.
 """
 import importlib
+import os
 
 import pytest
 
@@ -31,3 +32,20 @@ def isolated_qsettings(tmp_path, monkeypatch):
             continue
         monkeypatch.setattr(module, 'QSettings', factory)
     yield path
+
+
+@pytest.fixture(autouse=True)
+def isolated_openrouter_settings(tmp_path, monkeypatch):
+    """Tests never read or replace the API key of the person running them."""
+    if os.environ.get('MT_OPENROUTER_LIVE_TEST') == '1':
+        yield None
+        return
+    from line_sticker_pipeline import openrouter_client
+    user = tmp_path / 'user-config' / 'openrouter.toml'
+    legacy = tmp_path / 'program' / 'openrouter.toml'
+    legacy.parent.mkdir()
+    legacy.write_text('api_key = "test-only"\nmodel = "test/vision"\n', encoding='utf-8')
+    monkeypatch.delenv('OPENROUTER_API_KEY', raising=False)
+    monkeypatch.setattr(openrouter_client, 'settings_path', lambda: user)
+    monkeypatch.setattr(openrouter_client, 'legacy_settings_path', lambda: legacy)
+    yield user, legacy

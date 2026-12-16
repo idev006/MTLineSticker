@@ -41,7 +41,7 @@ Connected or touching stickers may merge into one component; white outlines may 
 `ai_mode` is independent of local `analysis_mode`. Default is `off`.
 
 - **Off:** never reads the key or makes a network request; local analysis only.
-- **On:** sends a resized JPEG copy of each sheet to the model in `openrouter.toml`; missing key or service errors fail the run visibly. The model may report count/likely clipping as advisory text. It never supplies or edits pixel masks.
+- **On:** sends a resized JPEG copy of each sheet to the model chosen in ตั้งค่า OpenRouter…; missing key or service errors fail the run visibly. The model may report count/likely clipping as advisory text. It never supplies or edits pixel masks.
 - **Auto:** local processing runs first; call OpenRouter only when local analysis reports nonuniform/low-confidence borders, overlap, inferred grid geometry, or more than 500 ambiguous near-background pixels. If the API is unavailable, retain local output and add an `unavailable` warning.
 
 A request sends image content outside the computer and may incur provider charges. UI labels disclose this; users must select On/Auto to enable calls. AI text is untrusted and is stored only in the sheet report. Local segmentation and accepted masks remain authoritative. The client records provider-reported token/cost usage when present and request latency; it never logs the API key. The opt-in live test sends only a synthetic 5×2 image. A single successful live call verifies connectivity and response contract, not sustained availability, billing accuracy, or performance across images/models.

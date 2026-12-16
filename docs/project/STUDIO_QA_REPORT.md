@@ -811,3 +811,31 @@ Changes from the review:
 
 Tests: `test_install_launcher.py` 8 (new: detached start keeps running, early crash shows the error and log; the no-runtime message names `py install`).
 Not verified: a real double-click of Start.bat in Explorer (SmartScreen prompt, console closing). The detached launch was checked with a stand-in Python process, not the GUI.
+
+## 2026-12-16 — Phase 1: protect unsaved work, show unexpected errors
+
+Owner request: start phase 1 of the feature review (lost-work protections before new features).
+
+1. **Recovery copies** (`recovery.py`). Two seconds after a project change, the window writes a copy to `%APPDATA%\MTLineSticker\recovery`, never to the project file. Saving or discarding removes it. At start, work left by a program that is gone is offered: restore, delete (confirmed) or later. A lock keeps a second open window from offering work still in use. If the project file was saved after the copy, or its folder is gone, the restored project asks for a new file.
+2. **Approval warning.** A whole-sheet run now says how many approved stickers would return to unreviewed, and points to ทำต่อที่ค้าง. Reprocessing one chosen sticker is unchanged.
+3. **Unexpected errors** (`problem_report.py`). Uncaught exceptions, including those in worker threads, go to `logs/errors.log` and show one Thai dialog per distinct error. แจ้งปัญหา… (Help and About) shows the same text to copy. Home paths are shortened to `~` and OpenRouter-style keys are masked. Nothing is sent. Native crashes go to `logs/crash.log`.
+
+Tests: new `test_recovery.py` (11) and `test_problem_report.py` (6). Full suite: `463 passed, 10 skipped`. `output/phase1-20261216/e2e.py` runs the real `ui.main()` offscreen with private settings: work, hard kill, restart, click กู้งานคืน, approval still APPROVED, planned error shown, save, close, no copy left. The recovery, error and About dialogs were rendered with Windows fonts in light and dark and reviewed.
+
+Not covered: strokes in the image editor before บันทึกเป็นฉบับใหม่; results of a batch run that had not finished; a real power cut; a visible on-screen run with a real sticker set.
+
+## 2026-12-16 — OpenRouter settings window
+
+Owner request: users must be able to set up OpenRouter easily (model, key).
+
+- New window ตั้งค่า OpenRouter… (ชีต tab and Help): paste a key, pick a model from the live list of models that read images, see price and end date, test, save. The saved key is never displayed; only its last four characters.
+- The key moves to `%APPDATA%\MTLineSticker\openrouter.toml` (plain text, outside the program folder). The old file in the program folder is still read; after saving, the user is asked whether to delete it.
+- An AI run without a usable key or model offers this window before asking for consent. Off still makes no request.
+- Service failures (401, 402, 404, 429, offline, error body, empty answer) are plain Thai. An error or empty answer is no longer shown as advice.
+
+Found while testing:
+1. `google/gemini-2.5-flash`, the model in the owner's file, has no provider left on OpenRouter (checked 2026-12-16). AI runs with it fail until another model is chosen.
+2. This network has broken IPv6. Python waited 21 s for each of two addresses, so each request took about 42 s; `openrouter_client._connect` now tries IPv4 first (1–2 s). This may explain the hang recorded earlier for the live UI; not proven.
+3. The first version crashed at interpreter shutdown in about 40% of runs after the model list had been loaded. The dialog is now deleted after use: 0 of 60 runs.
+
+Tests: new `test_openrouter_settings.py` (30); `conftest.py` now isolates every test from the real key. Full suite: `493 passed, 10 skipped`. The window was rendered in light and dark with the live public model list and an invalid key, and reviewed. No request was made with the owner's key, and no image was sent. Not verified: a real key through the window, and review quality of the suggested models.

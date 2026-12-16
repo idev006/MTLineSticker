@@ -178,6 +178,7 @@ class SettingsForm(QWidget):
     """Grouped by the user's question (docs/architecture/SETTINGS_UX_DESIGN.md)."""
     changed=Signal(str,object)
     styleChosen=Signal(dict)
+    openRouterRequested=Signal()
 
     def __init__(self):
         super().__init__(); self.loading=False; self.inputs={}; self.labels={}; self.sheet_modes_enabled=True
@@ -246,6 +247,9 @@ class SettingsForm(QWidget):
                 control=NumericControl(low,high,title,suffix)
                 control.valueChanged.connect(lambda value,k=key:self.emit_change(k,value))
             self.inputs[key]=control; layout.addRow(label,control)
+            if key=='ai_mode':
+                self.openrouter_button=button('ตั้งค่า OpenRouter…',lambda:self.openRouterRequested.emit())
+                self.openrouter_button.setToolTip('ใส่ API key เลือกโมเดล และทดสอบการเชื่อมต่อ'); layout.addRow(self.openrouter_button)
             if key=='frame_cut_method':
                 control.setToolTip('วัดขอบใน: เก็บพิกเซลภายในครอปไว้ทั้งหมด · ล้างส่วนที่ติดกรอบ: ลบชิ้นสีเดียวกับกรอบที่ติดกับกรอบด้วย ควรตรวจตัวงานที่แตะกรอบ · ลบสีแบบเดิม: อาจทำให้ตัวอักษรสีเดียวกับกรอบเสีย โปรเจกต์เก่าใช้วิธีที่บันทึกไว้เดิม')
             elif key=='frame_clearance':
@@ -416,6 +420,9 @@ class BatchWindow(QMainWindow):
         from .locale_ui import configure_locale
         configure_locale()
         super().__init__(); self.project=BatchProject(); self.project_path=None; self.dirty=False
+        self.recovery=None; self.recovery_failed=False      # set by enable_recovery() in the real program
+        self.recovery_timer=QTimer(self); self.recovery_timer.setSingleShot(True); self.recovery_timer.setInterval(2000)
+        self.recovery_timer.timeout.connect(self.write_recovery)
         self.worker=None; self.current_id=None; self.common=DEFAULT_PROOF_COLOR; self.cards=[]; self.loading=False
         self.output_root=None  # chosen once per opened project, then reused by every run
         self.settings=QSettings('MTDEV','BatchWorkspace')
@@ -455,7 +462,9 @@ class BatchWindow(QMainWindow):
         manual.triggered.connect(lambda:self.open_user_document('USER_MANUAL_TH'))
         prompts=help_menu.addAction('ตัวอย่างพรอมป์ต์ Sticker Sheet')
         prompts.triggered.connect(lambda:self.open_user_document('STICKER_PROMPTS_TH'))
-        help_menu.addSeparator(); help_menu.addAction('เกี่ยวกับโปรแกรม',self.show_about)
+        help_menu.addSeparator(); help_menu.addAction('ตั้งค่า OpenRouter…',self.open_openrouter_settings)
+        help_menu.addAction('แจ้งปัญหา…',self.show_problem_report)
+        help_menu.addAction('เกี่ยวกับโปรแกรม',self.show_about)
         toolbar.setToolTip('นำเข้า → ตั้งค่า → ประมวลผล → ตรวจ / แก้ไข → บันทึกโปรเจกต์ → ส่งออก PNG ที่อนุมัติ')
         self.splitter=QSplitter(Qt.Horizontal); outer.addWidget(self.splitter,1)
         left=QWidget(); ll=QVBoxLayout(left); ll.setContentsMargins(0,0,4,0)
@@ -507,6 +516,7 @@ class BatchWindow(QMainWindow):
         form_layout.addWidget(button('ตรวจชีต / จำนวนที่คาดไว้',self.inspect_sheet))
         form_layout.addWidget(button('ลบสีกรอบเฉพาะพื้นที่',self.scoped_cleanup))
         self.item_form=SettingsForm(); self.item_form.changed.connect(self.item_change)
+        self.item_form.openRouterRequested.connect(self.open_openrouter_settings)
         self.item_form.styleChosen.connect(self.item_style); form_layout.addWidget(self.item_form)
         form_layout.addWidget(button('กลับไปใช้ค่าตั้งต้น',self.reset_target))
         self.preview_one=button('ดูตัวอย่างสติกเกอร์นี้',lambda:self.start_sticker(False))
@@ -524,6 +534,7 @@ class BatchWindow(QMainWindow):
         default_panel=QWidget(); dl=QVBoxLayout(default_panel)
         dl.addWidget(QLabel('ค่าตั้งต้นของโปรเจกต์ · ใช้กับทุกชีต ยกเว้นที่ตั้งเฉพาะ'))
         self.default_form=SettingsForm(); self.default_form.display(self.project.defaults); self.default_form.changed.connect(self.default_change)
+        self.default_form.openRouterRequested.connect(self.open_openrouter_settings)
         self.default_form.styleChosen.connect(self.default_style); dl.addWidget(self.default_form)
         self.workers=QSpinBox(); self.workers.setRange(1,32); self.workers.setValue(self.project.workers); self.workers.valueChanged.connect(self.workers_change)
         dl.addWidget(QLabel('จำนวนชีตที่ทำพร้อมกัน')); dl.addWidget(self.workers); dl.addStretch()
@@ -540,6 +551,91 @@ class BatchWindow(QMainWindow):
 
     def mark_dirty(self):
         self.dirty=True; self.setWindowTitle('MT LINE Sticker Studio — พื้นที่ทำงาน *')
+        # Not restarted while it runs, so steady editing cannot postpone the copy.
+        if self.recovery and not self.recovery_timer.isActive(): self.recovery_timer.start()
+
+    def enable_recovery(self,root):
+        from .recovery import RecoveryStore
+        self.recovery=RecoveryStore(root)
+
+    def write_recovery(self):
+        if not self.recovery or not self.dirty: return
+        try: self.recovery.write(self.project,self.project_path); self.recovery_failed=False
+        except (ValueError,OSError) as exc:
+            if not self.recovery_failed:
+                self.statusBar().showMessage('เก็บสำเนากู้งานไม่สำเร็จ ให้บันทึกโปรเจกต์เอง: '+thai_message(str(exc)))
+            self.recovery_failed=True
+
+    def clear_recovery(self):
+        self.recovery_timer.stop()
+        if self.recovery: self.recovery.clear()
+
+    def offer_recovery(self):
+        """Ask about work left by a program that did not close normally."""
+        if not self.recovery: return
+        waiting=self.recovery.abandoned()
+        try:
+            while waiting:
+                choice=self.ask_recovery(waiting[0])
+                if choice=='later': return
+                if choice=='delete': waiting.pop(0).delete(); continue
+                work=waiting[0]; path=work.project_path
+                # Saving must not replace a newer file or fail on a folder that is gone.
+                if not path or work.original_is_newer() or not Path(path).parent.is_dir(): path=None
+                self.show_project(work.project,path)
+                self.mark_dirty(); self.write_recovery()
+                # The old copy goes only once this window has its own.
+                if not self.recovery_failed: waiting.pop(0).delete()
+                self.statusBar().showMessage('กู้งานคืนแล้ว ตรวจงาน แล้วกด บันทึกโปรเจกต์')
+                return
+        finally:
+            for work in waiting: work.keep()
+
+    def ask_recovery(self,work):
+        name=Path(work.project_path).name if work.project_path else 'งานที่ยังไม่เคยบันทึกเป็นไฟล์'
+        text=f'ครั้งก่อนโปรแกรมปิดไปก่อนที่งานนี้จะถูกบันทึก\n\n{name}\nเก็บสำเนาล่าสุดเมื่อ {work.saved_at:%Y-%m-%d %H:%M}'
+        box=QMessageBox(QMessageBox.Question,'พบงานที่ยังไม่ได้บันทึก','',QMessageBox.NoButton,self)
+        restore=None
+        if work.project:
+            approved=sum(work.project.review_state(job,frame)=='APPROVED'
+                         for job in work.project.jobs for frame in range(1,len(job.outputs)+1))
+            text+=f'\n{len(work.project.jobs)} ชีต · อนุมัติแล้ว {approved} ดวง'
+            if work.original_is_newer():
+                text+='\n\nไฟล์โปรเจกต์เดิมถูกบันทึกหลังสำเนานี้ ถ้ากู้คืน โปรแกรมจะให้บันทึกเป็นไฟล์ใหม่ ไฟล์เดิมจึงไม่ถูกเขียนทับ'
+            restore=box.addButton('กู้งานคืน',QMessageBox.AcceptRole); box.setDefaultButton(restore)
+        else: text+='\n\nเปิดสำเนานี้ไม่ได้: '+thai_message(work.error)
+        delete=box.addButton('ลบสำเนานี้',QMessageBox.DestructiveRole)
+        later=box.addButton('ไว้ทีหลัง',QMessageBox.RejectRole); box.setEscapeButton(later)
+        box.setText(text); box.exec()
+        if restore is not None and box.clickedButton() is restore: return 'restore'
+        if box.clickedButton() is not delete: return 'later'
+        sure=QMessageBox.question(self,'ลบสำเนากู้งาน','ลบสำเนานี้ถาวร กู้คืนอีกไม่ได้ ลบหรือไม่?',
+                                  QMessageBox.Yes|QMessageBox.No,QMessageBox.No)
+        return 'delete' if sure==QMessageBox.Yes else 'later'
+
+    def open_openrouter_settings(self):
+        from .openrouter_ui import OpenRouterDialog
+        dialog=OpenRouterDialog(self)
+        try: return dialog.exec()==QDialog.Accepted
+        # A closed dialog that keeps its long model list until the program ends
+        # makes Python crash during shutdown.
+        finally: dialog.deleteLater()
+
+    def openrouter_ready(self):
+        """Offer the settings window when an AI run has no usable key or model."""
+        from .openrouter_client import load_local_settings
+        for _ in range(2):
+            try: load_local_settings(); return True
+            except (ValueError,OSError) as exc: reason=str(exc)
+            if QMessageBox.question(self,'ยังไม่ได้ตั้งค่า OpenRouter',
+                    thai_message(reason)+'\n\nเปิดหน้าตั้งค่าตอนนี้หรือไม่? ถ้าไม่ใช้ AI ให้เปลี่ยน ตัวช่วย OpenRouter เป็น ปิด',
+                    QMessageBox.Yes|QMessageBox.No,QMessageBox.Yes)!=QMessageBox.Yes: return False
+            if not self.open_openrouter_settings(): return False
+        return False
+
+    def show_problem_report(self):
+        from .problem_report import ProblemDialog
+        ProblemDialog(self).exec()
 
     def show_about(self):
         from .about_ui import AboutDialog
@@ -789,7 +885,7 @@ class BatchWindow(QMainWindow):
         if not path: path,_=QFileDialog.getSaveFileName(self,'บันทึกโปรเจกต์','','โปรเจกต์สติกเกอร์ (*.json)')
         if not path: return False
         try:
-            self.project.save(path); self.project_path=path; self.dirty=False
+            self.project.save(path); self.project_path=path; self.dirty=False; self.clear_recovery()
             self.setWindowTitle('MT LINE Sticker Studio — '+Path(path).name)
             self.statusBar().showMessage('บันทึกโปรเจกต์แล้ว: '+str(path)); return True
         except (ValueError,OSError) as exc: QMessageBox.warning(self,'บันทึกไม่สำเร็จ',thai_message(str(exc))); return False
@@ -805,12 +901,15 @@ class BatchWindow(QMainWindow):
         if not path: return
         try:
             project=BatchProject.load(path)
-            self.project=project; self.project_path=path; self.current_id=None; self.output_root=None
-            self.default_form.display(project.defaults); self.workers.blockSignals(True); self.workers.setValue(project.workers); self.workers.blockSignals(False)
-            self.refresh_tree(); self.refresh_properties(); self.show_results(); self.dirty=False
+            self.show_project(project,path); self.dirty=False; self.clear_recovery()
             self.setWindowTitle('MT LINE Sticker Studio — '+Path(path).name)
             self.statusBar().showMessage(f'เปิดโปรเจกต์แล้ว: {len(project.jobs)} ชีต · เลือกชีตเพื่อตรวจผลลัพธ์')
         except (ValueError,OSError) as exc: QMessageBox.warning(self,'เปิดไม่สำเร็จ',thai_message(str(exc)))
+
+    def show_project(self,project,path):
+        self.project=project; self.project_path=path; self.current_id=None; self.output_root=None
+        self.default_form.display(project.defaults); self.workers.blockSignals(True); self.workers.setValue(project.workers); self.workers.blockSignals(False)
+        self.refresh_tree(); self.refresh_properties(); self.show_results()
 
     def start(self,ids):
         if self.worker and self.worker.isRunning(): return
@@ -827,6 +926,7 @@ class BatchWindow(QMainWindow):
                 '\n'.join(stale))
             return
         remote_modes={self.project.effective(job).ai_mode for job in selected} & {'on','auto'}
+        if remote_modes and not self.openrouter_ready(): return
         if remote_modes:
             modes=', '.join(AI_MODE_TEXT[mode] for mode in ('on','auto') if mode in remote_modes)
             remote_jobs=[(Path(job.source).name,self.project.effective(job).ai_mode) for job in selected
@@ -883,16 +983,27 @@ class BatchWindow(QMainWindow):
         self.worker.finished.connect(lambda:self.set_running(False)); self.worker.start()
 
     def confirm_reprocess(self,jobs,frame=None):
-        affected=[]
+        affected=[]; approved=[]
         for job in jobs:
             frames=[frame] if frame is not None else range(1,len(job.outputs)+1)
             manual=[str(i) for i in frames if self.project.is_manual(job,i)]
             if manual: affected.append(f'{Path(job.source).name}: '+', '.join(manual))
-        if not affected: return True
-        message=('สติกเกอร์เหล่านี้มีการแก้ด้วยมือ:\n'+'\n'.join(affected)+
+            # Reprocessing one chosen sticker is expected to need a new review;
+            # a whole-sheet run can clear many approvals by surprise.
+            count=0 if frame is not None else sum(self.project.review_state(job,i)=='APPROVED' for i in frames)
+            if count: approved.append(f'{Path(job.source).name}: {count} ดวง')
+        if not affected and not approved: return True
+        parts=[]
+        if affected:
+            parts.append('สติกเกอร์เหล่านี้มีการแก้ด้วยมือ:\n'+'\n'.join(affected)+
                  '\n\nการประมวลผลใหม่จะสร้างภาพจากชีตอีกครั้ง และไม่นำงานแก้ด้วยมือกลับมาใส่ '
-                 'ไฟล์เดิมยังอยู่ในประวัติการแก้ไข ทำต่อหรือไม่?')
-        return QMessageBox.question(self,'มีงานแก้ด้วยมือก่อนประมวลผลใหม่',message,
+                 'ไฟล์เดิมยังอยู่ในประวัติการแก้ไข')
+        if approved:
+            parts.append('สติกเกอร์ที่อนุมัติแล้วในชีตเหล่านี้จะกลับเป็นยังไม่ตรวจ:\n'+'\n'.join(approved)+
+                 '\n\nถ้าต้องการทำเฉพาะชีตใหม่หรือชีตที่ยังไม่เสร็จ ให้ตอบ ไม่ แล้วกด ทำต่อที่ค้าง')
+        message='\n\n'.join(parts)+'\n\nประมวลผลใหม่หรือไม่?'
+        title='มีงานแก้ด้วยมือก่อนประมวลผลใหม่' if affected else 'มีสติกเกอร์ที่อนุมัติแล้ว'
+        return QMessageBox.question(self,title,message,
                                     QMessageBox.Yes|QMessageBox.No,QMessageBox.No)==QMessageBox.Yes
 
     def compare_history(self):
@@ -1088,4 +1199,7 @@ class BatchWindow(QMainWindow):
         if self.worker and self.worker.isRunning():
             self.statusBar().showMessage('ยกเลิกหรือรอให้การประมวลผลเสร็จก่อนปิดโปรแกรม'); event.ignore(); return
         if not self.may_discard(): event.ignore(); return
-        self.settings.setValue('splitter',self.splitter.saveState()); self.settings.setValue('geometry',self.saveGeometry()); event.accept()
+        self.settings.setValue('splitter',self.splitter.saveState()); self.settings.setValue('geometry',self.saveGeometry())
+        self.recovery_timer.stop()
+        if self.recovery: self.recovery.close()
+        event.accept()
