@@ -839,3 +839,14 @@ Found while testing:
 3. The first version crashed at interpreter shutdown in about 40% of runs after the model list had been loaded. The dialog is now deleted after use: 0 of 60 runs.
 
 Tests: new `test_openrouter_settings.py` (30); `conftest.py` now isolates every test from the real key. Full suite: `493 passed, 10 skipped`. The window was rendered in light and dark with the live public model list and an invalid key, and reviewed. No request was made with the owner's key, and no image was sent. Not verified: a real key through the window, and review quality of the suggested models.
+
+## 2026-12-17 — OpenRouter key in the program's own .env
+
+Owner decision: every project on this PC keeps its key in its own `.env`, with the same name `OPENROUTER_API_KEY`. This replaces the `%APPDATA%` location above.
+
+- The window saves `OPENROUTER_API_KEY` and `OPENROUTER_MODEL` to `.env` in the program folder and keeps other lines. The folder is found from the program, not from the current folder.
+- The Windows variable `OPENROUTER_API_KEY` is never read, not even as a fallback.
+- `openrouter.toml` of earlier versions is read until `.env` has an entry; after saving, the user is asked whether to delete it.
+- `.env` and `.env.*` are git-ignored; `.env.example` has no key. The ZIP command in the sharing guide copies named files only. Compressing the whole folder by hand would include the key.
+
+Tests: full suite `500 passed, 10 skipped`. No request was made with a real key, and the owner's key file was not changed.

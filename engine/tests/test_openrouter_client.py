@@ -24,11 +24,14 @@ def test_invalid_mode_is_rejected():
         should_invoke('sometimes', local_status='ok')
 
 
-def test_local_settings_require_key_and_model(tmp_path):
+def test_key_of_another_program_in_the_environment_is_never_used(tmp_path):
     path = tmp_path / 'openrouter.toml'
     path.write_text('api_key = ""\nmodel = "vendor/vision-model"\n', encoding='utf-8')
     with patch.dict('os.environ', {'OPENROUTER_API_KEY':'test-secret'}):
-        assert load_local_settings(path) == {'api_key':'test-secret','model':'vendor/vision-model'}
+        with pytest.raises(ValueError, match='API key'):
+            load_local_settings(path)
+        path.write_text('api_key = "own-key"\nmodel = "vendor/vision-model"\n', encoding='utf-8')
+        assert load_local_settings(path) == {'api_key':'own-key','model':'vendor/vision-model'}
 
 
 def test_review_request_is_advisory_and_never_mutates_image(tmp_path):

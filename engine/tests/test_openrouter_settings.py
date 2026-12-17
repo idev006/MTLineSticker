@@ -1,4 +1,4 @@
-"""OpenRouter settings window: storage outside the program, checks, and the run gate. No network."""
+"""OpenRouter settings window: storage in the program's own .env, checks, and the run gate. No network."""
 import io
 import json
 import threading
@@ -41,13 +41,54 @@ def test_saved_settings_are_used_before_the_old_file(isolated_openrouter_setting
     assert client.load_local_settings()=={'api_key':'test-only','model':'test/vision'}
     client.save_settings(f'  {KEY}\n',' google/x ')
     assert client.load_local_settings()=={'api_key':KEY,'model':'google/x'}
-    assert legacy.is_file() and [p.name for p in user.parent.iterdir()]==['openrouter.toml']
+    assert legacy.is_file() and [p.name for p in user.parent.iterdir()]==['.env']
 
 
-def test_real_location_is_outside_the_program(monkeypatch):
-    monkeypatch.undo()
+def test_real_location_is_the_program_folder_whatever_the_current_folder(monkeypatch,tmp_path):
+    monkeypatch.undo(); monkeypatch.chdir(tmp_path); (tmp_path/'.env').write_text(f'OPENROUTER_API_KEY={KEY}\n')
     from line_sticker_pipeline.paths import PathManager
-    assert not client.settings_path().is_relative_to(PathManager.application_root())
+    assert client.settings_path()==PathManager.application_root().resolve()/'.env'
+
+
+def test_key_file_is_ignored_by_git_and_the_example_has_no_key():
+    from line_sticker_pipeline.paths import PathManager
+    root=PathManager.application_root(); rules=(root/'.gitignore').read_text(encoding='utf-8').splitlines()
+    assert {'.env','.env.*','openrouter.toml'}<=set(rules)
+    assert 'OPENROUTER_API_KEY=' in (root/'.env.example').read_text(encoding='utf-8').splitlines()
+
+
+def test_own_env_wins_over_a_windows_variable(monkeypatch,isolated_openrouter_settings):
+    user,legacy=isolated_openrouter_settings; legacy.unlink()
+    monkeypatch.setenv('OPENROUTER_API_KEY','other-program'); monkeypatch.setenv('OPENROUTER_MODEL','other/model')
+    with pytest.raises(ValueError,match='not set up'): client.load_local_settings()
+    user.write_text('OPENROUTER_API_KEY=\nOPENROUTER_MODEL=a/b\n',encoding='utf-8')
+    with pytest.raises(ValueError,match='API key'): client.load_local_settings()
+    client.save_settings(KEY,'a/b'); assert client.load_local_settings()=={'api_key':KEY,'model':'a/b'}
+
+
+@pytest.mark.parametrize('text',[f'OPENROUTER_API_KEY={KEY}\nOPENROUTER_MODEL=a/b',
+    f'\ufeffexport OPENROUTER_API_KEY = "{KEY}"  # mine\r\nOPENROUTER_MODEL=\'a/b\'\r\n',
+    f'# OPENROUTER_API_KEY=old\nOPENROUTER_API_KEY={KEY} # mine\nOPENROUTER_MODEL=a/b\n'])
+def test_common_env_spellings_are_read(text,isolated_openrouter_settings):
+    isolated_openrouter_settings[0].write_text(text,encoding='utf-8',newline='')
+    assert client.load_local_settings()=={'api_key':KEY,'model':'a/b'}
+
+
+def test_saving_and_deleting_keep_other_lines_and_do_not_revive_the_old_key(isolated_openrouter_settings):
+    user,legacy=isolated_openrouter_settings
+    user.write_text('# note\nOTHER=1\nOPENROUTER_API_KEY=old\n',encoding='utf-8')
+    client.save_settings(KEY,'a/b')
+    assert user.read_text(encoding='utf-8')==f'# note\nOTHER=1\nOPENROUTER_API_KEY={KEY}\nOPENROUTER_MODEL=a/b\n'
+    client.delete_settings()
+    assert legacy.is_file() and client.saved_values()=={'api_key':'','model':''}
+    assert 'OTHER=1' in user.read_text(encoding='utf-8') and KEY not in user.read_text(encoding='utf-8')
+
+
+def test_unreadable_env_is_not_overwritten(isolated_openrouter_settings):
+    user=isolated_openrouter_settings[0]; user.write_bytes(b'OTHER=\xff\xfe\n')
+    assert client.saved_values()=={'api_key':'','model':''}
+    with pytest.raises(ValueError): client.save_settings(KEY,'a/b')
+    assert user.read_bytes()==b'OTHER=\xff\xfe\n'
 
 
 @pytest.mark.parametrize('key,name',[('','a/b'),('two words','a/b'),('กุญแจ','a/b'),(KEY,''),(KEY,'no-slash'),(KEY,'a/b c')])

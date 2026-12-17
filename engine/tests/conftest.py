@@ -41,11 +41,11 @@ def isolated_openrouter_settings(tmp_path, monkeypatch):
         yield None
         return
     from line_sticker_pipeline import openrouter_client
-    user = tmp_path / 'user-config' / 'openrouter.toml'
+    user = tmp_path / 'own' / '.env'
     legacy = tmp_path / 'program' / 'openrouter.toml'
-    legacy.parent.mkdir()
+    legacy.parent.mkdir(); user.parent.mkdir()
     legacy.write_text('api_key = "test-only"\nmodel = "test/vision"\n', encoding='utf-8')
     monkeypatch.delenv('OPENROUTER_API_KEY', raising=False)
     monkeypatch.setattr(openrouter_client, 'settings_path', lambda: user)
-    monkeypatch.setattr(openrouter_client, 'legacy_settings_path', lambda: legacy)
+    monkeypatch.setattr(openrouter_client, 'legacy_settings_paths', lambda: [legacy])
     yield user, legacy

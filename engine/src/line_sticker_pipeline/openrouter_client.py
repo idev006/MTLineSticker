@@ -3,7 +3,6 @@ from __future__ import annotations
 import base64
 import http.client
 import json
-import os
 import re
 import socket
 import tomllib
@@ -15,6 +14,9 @@ from urllib.request import HTTPSHandler, Request, build_opener
 API = 'https://openrouter.ai/api/v1/'
 # Offered before the live list is loaded. Availability was checked on 2026-12-16.
 SUGGESTED_MODELS = ('google/gemini-3.5-flash-lite', 'google/gemini-3.8-flash')
+
+ENV_NAMES = {'OPENROUTER_API_KEY': 'api_key', 'OPENROUTER_MODEL': 'model'}
+ENV_LINE = re.compile(r'\s*(?:export\s+)?(' + '|'.join(ENV_NAMES) + r')\s*=(.*)')
 
 
 CONNECT_SECONDS = 5
@@ -70,21 +72,41 @@ def should_invoke(mode: str, *, local_status: str = 'ok', uniformity: float = 1.
 
 
 def settings_path() -> Path:
-    """The user's own settings, kept outside the program folder so that a copy
-    or ZIP of the program never carries the key."""
+    """The program's own .env file, found from the program folder and never from
+    the current folder or a parent folder."""
     from .paths import PathManager
-    return PathManager.config_dir() / 'openrouter.toml'
+    return PathManager.resource('.env')
 
 
-def legacy_settings_path() -> Path:
-    """Where the key was kept before the settings window existed; still read."""
+def legacy_settings_paths() -> list[Path]:
+    """Where earlier versions kept the key; still read until .env has an entry."""
     from .paths import PathManager
-    return PathManager.resource('openrouter.toml')
+    return [PathManager.config_dir() / 'openrouter.toml', PathManager.resource('openrouter.toml')]
+
+
+def _env_lines(path: Path) -> list[str]:
+    return path.read_text(encoding='utf-8-sig').splitlines() if path.is_file() else []
+
+
+def _read_settings(path: Path) -> dict:
+    if path.suffix == '.toml':
+        with path.open('rb') as stream:
+            return tomllib.load(stream)
+    values = {}
+    for line in _env_lines(path):
+        match = ENV_LINE.match(line)
+        if match:
+            text = match[2].strip()
+            quoted = re.match(r'([\'"])(.*?)\1', text)
+            values[ENV_NAMES[match[1]]] = quoted[2] if quoted else re.split(r'(?:^|\s)#', text)[0].strip()
+    return values
 
 
 def active_settings_path() -> Path:
     path = settings_path()
-    return path if path.is_file() or not legacy_settings_path().is_file() else legacy_settings_path()
+    if path.is_file() and 'api_key' in _read_settings(path):
+        return path
+    return next((old for old in legacy_settings_paths() if old.is_file()), path)
 
 
 def clean_values(api_key, model) -> dict:
@@ -94,39 +116,50 @@ def clean_values(api_key, model) -> dict:
         raise ValueError('Enter an OpenRouter API key')
     if not key.isascii() or any(c.isspace() or not c.isprintable() for c in key):
         raise ValueError('The API key contains spaces or unsupported characters')
-    if not re.fullmatch(r'[^\s/]+/[^\s/]+', model):
+    if any(c in key for c in '\'"#'):
+        raise ValueError('The API key contains spaces or unsupported characters')
+    if not re.fullmatch(r'[^\s/\'"#]+/[^\s/\'"#]+', model):
         raise ValueError('Enter a model as provider/model')
     return {'api_key': key, 'model': model}
 
 
 def load_local_settings(path: str | Path | None = None) -> dict:
+    """Only this program's own file counts. The Windows variable OPENROUTER_API_KEY
+    is never read, because it may hold the key of another program."""
     path = Path(path) if path is not None else active_settings_path()
     if not path.is_file():
         raise ValueError('OpenRouter is not set up')
-    with path.open('rb') as stream:
-        values = tomllib.load(stream)
-    return clean_values(values.get('api_key') or os.environ.get('OPENROUTER_API_KEY'), values.get('model'))
+    values = _read_settings(path)
+    return clean_values(values.get('api_key'), values.get('model'))
 
 
 def saved_values() -> dict:
     """Stored key and model for the settings window; empty when missing or broken."""
     try:
-        with active_settings_path().open('rb') as stream:
-            values = tomllib.load(stream)
+        values = _read_settings(active_settings_path())
     except (OSError, ValueError):
         values = {}
     return {name: values[name].strip() if isinstance(values.get(name), str) else '' for name in ('api_key', 'model')}
 
 
 def save_settings(api_key, model) -> Path:
-    values = clean_values(api_key, model)
+    return _write_env(clean_values(api_key, model))
+
+
+def delete_settings() -> Path:
+    """Leave empty entries, so that an older settings file does not bring a key back."""
+    return _write_env({'api_key': '', 'model': ''})
+
+
+def _write_env(values: dict) -> Path:
+    """Replace this program's two entries and keep every other line."""
     path = settings_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix('.tmp')
+    lines = [line for line in _env_lines(path) if not ENV_LINE.match(line)]
+    lines = lines or ['# Settings of this program only. Do not share this file.']
+    lines += [f'{name}={values[field]}' for name, field in ENV_NAMES.items()]
+    temporary = path.with_name('.env.tmp')
     try:
-        # A JSON string without control characters is also a valid TOML string.
-        temporary.write_text('# OpenRouter settings of this Windows user. Do not share this file.\n' + ''.join(
-            f'{name} = {json.dumps(value, ensure_ascii=False)}\n' for name, value in values.items()), encoding='utf-8')
+        temporary.write_text('\n'.join(lines) + '\n', encoding='utf-8')
         temporary.replace(path)
     finally:
         temporary.unlink(missing_ok=True)

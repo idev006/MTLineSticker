@@ -79,11 +79,11 @@ class OpenRouterDialog(QDialog):
         self.test_button=QPushButton('ทดสอบการเชื่อมต่อ'); self.test_button.clicked.connect(self.test)
         form.addRow('3. ตรวจก่อนใช้',self._row(self.test_button))
         self.status=self._text('การทดสอบไม่ส่งภาพและไม่มีค่าใช้จ่าย'); layout.addWidget(self.status)
-        layout.addWidget(self._text('key เก็บไว้ในบัญชี Windows ของคุณ แยกจากโฟลเดอร์โปรแกรม จึงไม่ติดไปเมื่อส่งโปรแกรมให้ผู้อื่น '
-                                    'อย่าส่ง key ให้ใคร'))
+        layout.addWidget(self._text('key เก็บในไฟล์ .env ในโฟลเดอร์โปรแกรมนี้ ไม่ใช้ร่วมกับโปรแกรมอื่น '
+                                    'อย่าส่งไฟล์ .env หรือบีบอัดทั้งโฟลเดอร์ให้ผู้อื่น'))
         buttons=QDialogButtonBox(QDialogButtonBox.Save|QDialogButtonBox.Cancel)
         self.save_button=buttons.button(QDialogButtonBox.Save)
-        self.delete_button=QPushButton('ลบ key'); self.delete_button.setEnabled(client.settings_path().is_file())
+        self.delete_button=QPushButton('ลบ key'); self.delete_button.setEnabled(client.settings_path().is_file() and bool(self.saved['api_key']))
         self.delete_button.clicked.connect(self.delete)
         buttons.addButton(self.delete_button,QDialogButtonBox.DestructiveRole)
         for b in (self.get_key,self.load_button,self.test_button,self.delete_button,
@@ -152,11 +152,11 @@ class OpenRouterDialog(QDialog):
     def save(self):
         try: values=self.values(); client.save_settings(**values)
         except (ValueError,OSError) as exc: QMessageBox.warning(self,'บันทึกไม่สำเร็จ',thai_message(str(exc))); return
-        old=client.legacy_settings_path()
-        if old.is_file():
+        for old in client.legacy_settings_paths():
+            if not old.is_file(): continue
             answer=QMessageBox.question(self,'ลบไฟล์ key เดิม',
-                f'บันทึกแล้ว โปรแกรมจะใช้ค่าใหม่นี้\n\nยังมีไฟล์เดิมที่เก็บ key อยู่ในโฟลเดอร์โปรแกรม:\n{old}\n\n'
-                'ไฟล์นี้ไม่ได้ใช้แล้ว และอาจติดไปถ้าบีบอัดทั้งโฟลเดอร์ ลบไฟล์นี้ถาวรหรือไม่?',
+                f'บันทึกลงไฟล์ .env แล้ว\n\nยังมีไฟล์ key แบบเดิมอยู่:\n{old}\n\n'
+                'ไฟล์นี้ไม่ได้ใช้แล้ว ลบไฟล์นี้ถาวรหรือไม่?',
                 QMessageBox.Yes|QMessageBox.No,QMessageBox.Yes)
             if answer==QMessageBox.Yes:
                 try: old.unlink()
@@ -164,11 +164,11 @@ class OpenRouterDialog(QDialog):
         self.accept()
 
     def delete(self):
-        answer=QMessageBox.question(self,'ลบ key','ลบ key และโมเดลที่บันทึกไว้ในเครื่องนี้หรือไม่? '
+        answer=QMessageBox.question(self,'ลบ key','ลบ key และโมเดลออกจากไฟล์ .env ของโปรแกรมนี้หรือไม่? '
             'key ยังใช้ได้ที่ OpenRouter จนกว่าจะยกเลิกที่เว็บ',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)
         if answer!=QMessageBox.Yes: return
-        try: client.settings_path().unlink(missing_ok=True)
-        except OSError as exc: QMessageBox.warning(self,'ลบไม่สำเร็จ',str(exc)); return
+        try: client.delete_settings()
+        except (OSError,ValueError) as exc: QMessageBox.warning(self,'ลบไม่สำเร็จ',str(exc)); return
         self.accept()
 
     def done(self,result):

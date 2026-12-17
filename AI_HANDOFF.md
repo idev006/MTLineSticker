@@ -39,7 +39,7 @@
 | Unframed edge unmix (blend removal, outermost crop rows, off-line halo) | `edge_unmix.py` |
 | Reviewed collection export | `review_export.py` |
 | F1 manual HTML generated from Markdown | `user_docs.py` (`python -m line_sticker_pipeline.user_docs`; a test fails on drift) |
-| Optional OpenRouter advisory; key and model storage (`%APPDATA%\MTLineSticker\openrouter.toml`, then the old file in the program folder); IPv4-first connection | `openrouter_client.py` |
+| Optional OpenRouter advisory; key and model storage (`.env` in the program folder, then `openrouter.toml` of earlier versions; never the Windows variable `OPENROUTER_API_KEY`); IPv4-first connection | `openrouter_client.py` |
 | OpenRouter settings window (key, live model list, connection test) | `openrouter_ui.py`, opened by `BatchWindow.open_openrouter_settings()`; `openrouter_ready()` gates AI runs |
 | Saved-project CLI, source installer | `batch_cli.py`, `tools/build_source_installer.py` |
 
@@ -88,7 +88,7 @@ Batch processing copies a project snapshot into a Qt worker and dispatches enabl
 
 | Gate | Status | Evidence / limit |
 |---|---|---|
-| Engine test suite | **PASS** | `493 passed, 10 skipped` from `.venv\Scripts\python.exe -m pytest engine/tests -q`. The skips need private fixtures or a live OpenRouter call; they are not claimed as verified. |
+| Engine test suite | **PASS** | `500 passed, 10 skipped` from `.venv\Scripts\python.exe -m pytest engine/tests -q`. The skips need private fixtures or a live OpenRouter call; they are not claimed as verified. |
 | Every Desktop function, real sets | **PASS 26/26** | `engine\tools\desktop_e2e.py` on คุณย่าของเรา No.1 and No.2. It covers: import, Inspect / Unframed switch, run, cancel / resume / retry, preview, reprocess, editor, history, presets, background picker, scoped cleanup, save / open, blocked and full export (40 + 40), canvas export, help, about, and the close prompt. |
 | Image editor tools | **PASS** | Every tool driven with real mouse events offscreen; manual pocket removal also done in the visible app on No.2. |
 | Thai interface on screen | **PASS (rendered + live app)** | Real Windows renders in `output/ui-audit-20261130/thai-ui/`; the owner's app shows Thai menus, dialogs and Qt buttons. |
@@ -121,7 +121,7 @@ Useful commands, from the repository root:
 
 ## Workspace and safety boundaries
 
-- `preset.json` and `sets/SET-001-EVERYDAY-ADMIN/New folder/` are the owner's untracked files; never stage or modify them. `output/`, `results/`, `sets/*/out/` and `openrouter.toml` are ignored local data.
+- `preset.json` and `sets/SET-001-EVERYDAY-ADMIN/New folder/` are the owner's untracked files; never stage or modify them. `output/`, `results/`, `sets/*/out/`, `.env` and `openrouter.toml` are ignored local data.
 - Real sets live on Google Drive (`G:\My Drive\tee\MT-LINESTICKERS\…`). Copy them into `output/` before testing; never write into the owner's folders. The owner's chosen output root is in the registry (`HKCU\Software\MTDEV\BatchWorkspace`) and tests must not change it.
 - Keep source sheets immutable and preserve earlier output revisions. Stage explicit paths only; never commit keys, user images or result folders.
 - AI mode: `off` must not make a provider request; keep per-run consent and keep advice visibly separate from local safety decisions.
