@@ -374,7 +374,7 @@ WIP limit 2. Done: UI-ENGINE-GATE, UI-MODE-CONTROLS, UI-UNFRAMED-PREFLIGHT, UI-A
 | UFS-EDGE-UNMIX | Remove sheet colour blended into Unframed edges (switch, default on); outermost crop rows; off-line halo | Done — 40/40 No.1 stickers had a top/bottom sheet-colour line, now cleaned; all changes within 2.9 px of the outline |
 | UFS-POCKETS | Clear enclosed flat sheet-colour pockets without eating near-magenta captions | Done |
 | UFS-SHADOW-RIM | Drop-shadow rim (k×sheet colour) next to the outside background | Done — No.2 sheet 5 rim removed; No.1 has no visible change |
-| UFS-SHADOW-POCKET | Enclosed pockets under a drop shadow | Open — colour-only rule rejected (erased a pink caption); needs a non-colour signal or a user click; manual cleanup documented |
+| UFS-SHADOW-POCKET | Enclosed pockets under a drop shadow | Partly done — shadow joined to cleared background is removed, isolated pockets are reported per sticker (`test_shadow_pockets.py`); isolated pockets still need a user click |
 | UI-AUDIT-B1-B4 | F1 manual drift (generator + test), About version, tests overwriting user QSettings, Reprocess button state | Done |
 | UI-AUDIT-U1-U9 | Unframed suggestion (also on equal counts), export block before folder picker, output folder once per project, history labels, status bar, tabs fit, dialogs fit screen, single editor entry, neutral empty source view, texture colour pick | Done |
 | UI-THAI | Thai interface, Qt built-in buttons, display-time Thai for Engine messages, Arabic digits | Done — `thai_ui.py`, `test_thai_ui.py` |

@@ -1100,6 +1100,8 @@ class BatchWindow(QMainWindow):
         if not todo:
             self.statusBar().showMessage('ไม่มีดวงที่ยังไม่ตรวจในชีตนี้'); return
         note=f'\nดวงที่ตั้งเป็น ต้องแก้ {held} ดวงจะไม่ถูกเปลี่ยน' if held else ''
+        leftover=[f'{frame:02d}' for frame in self.project.leftover_frames(job) if frame in todo]
+        if leftover: note+='\n\nอาจมีสีพื้นชีตค้างอยู่ด้านใน ให้ดูดวงที่ '+', '.join(leftover)+' ก่อน'
         answer=QMessageBox.question(self,'อนุมัติทุกดวงในชีตนี้',
             f'อนุมัติ {len(todo)} ดวงที่ยังไม่ตรวจของ {Path(job.source).name} หรือไม่?{note}\n'
             'ควรดูภาพทุกดวงบนพื้นหลังสำหรับตรวจก่อน',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)
@@ -1187,7 +1189,11 @@ class BatchWindow(QMainWindow):
     def on_complete(self,outcomes):
         self.project.apply_outcomes(outcomes)
         self.mark_dirty(); self.refresh_tree(); self.refresh_properties(); self.show_results(); self.tabs.setCurrentIndex(1)
-        self.statusBar().showMessage('ประมวลผลเสร็จแล้ว ตรวจผลลัพธ์ แล้วบันทึกโปรเจกต์')
+        rows=[(job,self.project.leftover_frames(job)) for job in self.project.jobs if job.id in outcomes]
+        found=' · '.join(Path(job.source).name+' ดวง '+', '.join(f'{f:02d}' for f in frames) for job,frames in rows if frames)
+        if found: self.log.appendPlainText('อาจมีสีพื้นชีตค้างอยู่ด้านใน ให้ดูก่อนอนุมัติ: '+found)
+        self.statusBar().showMessage(('อาจมีสีพื้นชีตค้าง ให้ดูก่อนอนุมัติ: '+found) if found else
+                                     'ประมวลผลเสร็จแล้ว ตรวจผลลัพธ์ แล้วบันทึกโปรเจกต์')
 
     def batch_failed(self,message):
         for job in self.project.jobs:

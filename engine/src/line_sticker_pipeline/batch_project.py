@@ -24,6 +24,8 @@ SHEET_SCOPED_CONFIG_FIELDS = frozenset({'analysis_mode', 'ai_mode', 'unframed_po
 def identity():
     return uuid.uuid4().hex
 
+LEFTOVER_WARNING = 'possible sheet colour left inside'
+
 
 @dataclass
 class SheetJob:
@@ -132,6 +134,12 @@ class BatchProject:
                 job.warnings=list(result.get('warnings',[]))
             if result.get('render_keys'): job.render_keys=dict(result['render_keys'])
 
+    @staticmethod
+    def leftover_frames(job):
+        """Stickers whose last run may still show sheet colour between the parts."""
+        return [frame for frame in range(1,len(job.outputs)+1)
+                if any(w.startswith(f'Sticker {frame}: {LEFTOVER_WARNING}') for w in job.warnings)]
+
     def apply_sticker(self,job_id,frame,result):
         job=self.job(job_id)
         if result['render_key'] != self.render_key(job,frame):
@@ -160,6 +168,8 @@ class BatchProject:
         self.remember_revision(job,frame)
         job.outputs[frame-1]=str(output)
         if frame not in job.manual_frames: job.manual_frames.append(frame)
+        # The user has now looked at and edited this sticker.
+        job.warnings=[w for w in job.warnings if not w.startswith(f'Sticker {frame}: {LEFTOVER_WARNING}')]
         if len(job.cut_outputs)!=len(job.outputs): job.cut_outputs=['']*len(job.outputs)
         job.cut_outputs[frame-1]=cut_output
         job.reviews.pop(str(frame),None)
@@ -357,6 +367,8 @@ def _run_sheet(source, expected_hash, output, config, frames, expected_count=0, 
     inferred_frames=[index for index,rect in enumerate(rects,1) if rect in set(inferred_rects)]
     warnings=[f'Sticker {index}: frame reconstructed from neighboring grid evidence; inspect before using.'
               for index in inferred_frames]
+    warnings+=[f'Sticker {index}: {LEFTOVER_WARNING} ({pixels} pixels); inspect before approving.'
+               for index,pixels in enumerate(report.get('analysis',{}).get('leftover_background',[]),1) if pixels]
     return {'outputs':outputs,'cut_outputs':cut_outputs,
             'inferred_frames':inferred_frames,'warnings':warnings,
             'analysis_report':report.get('analysis',{})}

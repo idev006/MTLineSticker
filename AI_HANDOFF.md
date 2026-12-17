@@ -69,7 +69,10 @@ Batch processing copies a project snapshot into a Qt worker and dispatches enabl
 - **Near background:** max channel difference ≤ 72 from the sheet colour, connected to the border; exact is ≤ 16. A confident-foreground seal (> 110, dilated 1 px) protects captions.
 - **Flat enclosed pockets:** at least 30 exact pixels, at least 60% exact, median ≤ 16. Near-magenta captions measured 4–30% exact, so they stay.
 - **Drop-shadow rim:** a pixel equal to k × sheet colour (k 0.45–0.97, residual ≤ 22) is background only within 6 px of, and connected to, the outside background.
-- **Enclosed shaded pockets are deliberately NOT removed.** The rule was tried and erased part of a pink caption on คุณย่าของเรา No.1 sheet 2, because a pink caption on a magenta sheet is also k × sheet colour. They stay a manual edit; the manual says so.
+- **Joined shadow:** after all other rules, a shade of the sheet (also darker: k ≥ 0.35 with residual ≤ 16) is background when 4-connected to cleared background of ≥ 30 px, within 60 px. Runs only with both switches on and a sheet chroma ≥ 80: on a grey sheet every grey is k × sheet colour.
+- **Caption areas:** an enclosed area ≥ 300 px with < 50% exact and < 75% exact-or-shade pixels is lettering; its exact pixels are not punched out and it never seeds the shadow rule. Measured: letters at most 40% / 56%, shaded pockets 46% / 96%. This also closed holes in "ยายอยู่" on No.1 sheet 2.
+- **Leftover warning:** solid patches ≥ 50 px of the sheet colour or its shade are reported per sticker (`leftover_background`), never removed.
+- **Isolated shaded pockets are deliberately NOT removed.** The rule was tried and erased part of a pink caption on คุณย่าของเรา No.1 sheet 2, because a pink caption on a magenta sheet is also k × sheet colour. They stay a manual edit; the manual says so.
 - **Edge unmix:**
   - Only a 3 px band changes, and pixels outside the crop count as transparent.
   - A blend is removed when it lies on the line between the artwork colour and the sheet colour (residual ≤ 30).
@@ -88,12 +91,12 @@ Batch processing copies a project snapshot into a Qt worker and dispatches enabl
 
 | Gate | Status | Evidence / limit |
 |---|---|---|
-| Engine test suite | **PASS** | `500 passed, 10 skipped` from `.venv\Scripts\python.exe -m pytest engine/tests -q`. The skips need private fixtures or a live OpenRouter call; they are not claimed as verified. |
+| Engine test suite | **PASS** | `506 passed, 10 skipped` from `.venv\Scripts\python.exe -m pytest engine/tests -q`. The skips need private fixtures or a live OpenRouter call; they are not claimed as verified. |
 | Every Desktop function, real sets | **PASS 26/26** | `engine\tools\desktop_e2e.py` on คุณย่าของเรา No.1 and No.2. It covers: import, Inspect / Unframed switch, run, cancel / resume / retry, preview, reprocess, editor, history, presets, background picker, scoped cleanup, save / open, blocked and full export (40 + 40), canvas export, help, about, and the close prompt. |
 | Image editor tools | **PASS** | Every tool driven with real mouse events offscreen; manual pocket removal also done in the visible app on No.2. |
 | Thai interface on screen | **PASS (rendered + live app)** | Real Windows renders in `output/ui-audit-20261130/thai-ui/`; the owner's app shows Thai menus, dialogs and Qt buttons. |
 | Visual review, คุณย่าของเรา No.1 (40) | **Reviewed** | Edge fixes applied; a few faint dots may remain on sheet 5. |
-| Visual review, คุณย่าของเรา No.2 (40) | **Reviewed, needs manual cleanup** | Sheets 1–4 clean. Sheet 5 (drop-shadow style): rim fixed; enclosed shaded pockets remain in stickers 1 and 4. |
+| Visual review, คุณย่าของเรา No.2 (40) | **Reviewed, needs manual cleanup** | Sheets 1–4 clean. Sheet 5 (drop-shadow style): rim and joined shadows fixed (2026-12-17); small isolated shaded pockets remain and are reported for stickers 1, 2 and 4–8. |
 | Other sheet colours (green, blue…) | **NOT RUN** | Only magenta and purple-magenta sheets were tested with real sets. |
 | Live OpenRouter UI round-trip | **NOT CONCLUSIVE** | Mock / consent tests and Engine-level synthetic calls only. |
 | Fresh installer ZIP | **NOT BUILT (by request)** | The existing 0.3.1 ZIP (2026-09) predates all of this work. |
@@ -112,7 +115,7 @@ Useful commands, from the repository root:
 
 ## Open work
 
-1. **Shaded enclosed pockets (No.2 sheet 5).** The user can now click them away with a background mark. Automatic removal still needs a signal beyond colour (for example region shape); do not reintroduce colour-only pocket removal. The picker click path was not driven by hand on the real sheet yet.
+1. **Isolated shaded pockets (No.2 sheet 5).** They are reported per sticker, and the user can click them away with a background mark. Automatic removal still needs a signal beyond colour (for example region shape); do not reintroduce colour-only pocket removal. The picker click path was not driven by hand on the real sheet yet.
 2. **Test other sheet colours** with a real set before claiming the edge rules are general.
 3. **Unframed region editing before commit** (`UFS-REVIEW-UI`) is still backlog.
 4. **Small UX:** after closing the editor without saving, the status bar still says "ตรวจภาพล่าสุด แล้วบันทึกโปรเจกต์". Rare project-file validation errors are not translated.

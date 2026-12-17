@@ -128,6 +128,7 @@ _MESSAGES = [
     (r'Expected (\d+) stickers; detected (\d+)', r'คาดไว้ \1 ดวง แต่ตรวจพบ \2 ดวง'),
     (r'Sticker (\d+): frame reconstructed from neighboring grid evidence; inspect before processing\.', r'สติกเกอร์ \1: กรอบสร้างจากตำแหน่งข้างเคียง ให้ตรวจก่อนประมวลผล'),
     (r'Sticker (\d+): unusual frame area; inspect artwork and detection\.', r'สติกเกอร์ \1: ขนาดกรอบผิดปกติ ให้ตรวจตัวงานและการตรวจจับ'),
+    (r'Sticker (\d+): possible sheet colour left inside \((\d+) pixels\); inspect before approving\.', r'สติกเกอร์ \1: อาจมีสีพื้นชีตค้างอยู่ด้านใน (\2 พิกเซล) ให้ดูก่อนอนุมัติ'),
     (r'Sticker (\d+): overlapping detected frames\.', r'สติกเกอร์ \1: กรอบที่ตรวจพบซ้อนกัน'),
     (r'Sticker (\d+): (\d+) opaque crop-edge pixels; inspect magenta markers \(frame ink or artwork\)\.', r'สติกเกอร์ \1: มีพิกเซลทึบที่ขอบครอป \2 จุด ให้ตรวจเครื่องหมายสีบานเย็น (อาจเป็นหมึกกรอบหรือตัวงาน)'),
     (r'Sticker (\d+): possible alpha haze \((\d+) pixels before Protect\); inspect Preview\.', r'สติกเกอร์ \1: อาจมีฝ้าความทึบต่ำ (\2 พิกเซลก่อนป้องกัน) ให้ดูตัวอย่าง'),

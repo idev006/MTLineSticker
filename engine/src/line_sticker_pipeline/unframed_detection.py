@@ -222,6 +222,23 @@ SHADE_RIM_PX = 6
 PROTECT_MIN_RADIUS = 4
 POCKET_MIN_CORE_FRACTION = .6
 POCKET_MAX_MEDIAN_DELTA = 16
+# A shadow that runs on from background the other rules already cleared.
+# Being joined to cleared background is what tells it from a caption in the
+# same colour, which its white outline separates from the sheet.
+SHADOW_SEED_PIXELS = 30
+SHADOW_REACH_PX = 60
+# On a grey sheet every grey in the artwork is k*bg, so the rule needs a colour.
+SHADOW_MIN_CHROMA = 80
+# The core of a shadow is darker than SHADE_*, so its hue must match more closely.
+SHADOW_DARK_SCALE = .35
+SHADOW_DARK_RESIDUAL = 16
+LEFTOVER_MIN_PIXELS = 50
+# An enclosed area of this size with little flat sheet colour is a caption that
+# only passes through it (measured: letters 40% exact and 56% exact or shade at
+# most, shaded pockets 46% and 96%).
+CAPTION_MIN_PIXELS = 300
+CAPTION_MAX_EXACT = .5
+CAPTION_MAX_FLAT = .75
 
 
 def _enclosed_background_pockets(bg_labels, edge_labels, delta):
@@ -251,11 +268,47 @@ def _enclosed_background_pockets(bg_labels, edge_labels, delta):
 
 
 def _shaded_background(rgb, bg):
-    """Pixels that are a darker shade of the sheet colour (k*bg)."""
+    """Pixels that are a darker shade of the sheet colour (k*bg), and the same with shadow cores."""
     bgf = bg.astype(np.float32)
     k = (rgb.astype(np.float32) @ bgf) / max(float(bgf @ bgf), 1.0)
     residual = np.max(np.abs(rgb - k[..., None] * bgf), axis=2)
-    return (k >= SHADE_MIN_SCALE) & (k <= SHADE_MAX_SCALE) & (residual <= SHADE_MAX_RESIDUAL), residual
+    shade = (k >= SHADE_MIN_SCALE) & (k <= SHADE_MAX_SCALE) & (residual <= SHADE_MAX_RESIDUAL)
+    dark = (k >= SHADOW_DARK_SCALE) & (k <= SHADE_MAX_SCALE) & (residual <= SHADOW_DARK_RESIDUAL)
+    return shade, shade | dark
+
+
+def _caption_pixels(sheet_like, near, delta):
+    """Enclosed areas close to the sheet colour that are lettering, not a pocket."""
+    count, labels, stats, _ = cv2.connectedComponentsWithStats((near | sheet_like).astype(np.uint8), connectivity=8)
+    if count <= 1:
+        return np.zeros(delta.shape, bool)
+    area = stats[:, cv2.CC_STAT_AREA]
+    flat = np.bincount(labels[sheet_like], minlength=count)
+    exact = np.bincount(labels[delta <= 16], minlength=count)
+    caption = (area >= CAPTION_MIN_PIXELS) & (exact < CAPTION_MAX_EXACT * area) & (flat < CAPTION_MAX_FLAT * area)
+    caption[0] = False
+    caption[np.unique(np.concatenate((labels[0], labels[-1], labels[:, 0], labels[:, -1])))] = False
+    return caption[labels]
+
+
+def _joined_shadow(foreground, shade):
+    """Shaded sheet colour still in the foreground but joined to cleared background."""
+    cleared = (foreground == 0).astype(np.uint8)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(cleared, connectivity=4)
+    large = np.flatnonzero(stats[:, cv2.CC_STAT_AREA] >= SHADOW_SEED_PIXELS)
+    seed = np.isin(labels, large[large != 0])
+    near = cv2.distanceTransform((~seed).astype(np.uint8), cv2.DIST_L2, 5) <= SHADOW_REACH_PX
+    candidate = shade & (foreground > 0) & near
+    _, joined = cv2.connectedComponents((seed | candidate).astype(np.uint8), connectivity=4)
+    keep = np.unique(joined[seed])
+    return np.isin(joined, keep[keep != 0]) & candidate
+
+
+def _leftover_background(mask, sheet_like):
+    """Pixels of one sticker in solid patches of sheet colour or its shade."""
+    solid = cv2.morphologyEx(((mask > 0) & sheet_like).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    _, _, stats, _ = cv2.connectedComponentsWithStats(solid, connectivity=8)
+    return int(sum(int(a) for a in stats[1:, cv2.CC_STAT_AREA] if a >= LEFTOVER_MIN_PIXELS))
 
 
 def protect_disc_mask(shape, protect):
@@ -319,18 +372,23 @@ def detect_unframed_regions(image, expected_count: int = 0, protect=(), pocket_c
     connected_bg = np.isin(bg_labels, edge_labels[edge_labels != 0])
     # Exact/near-exact backdrop is background even when an outline encloses it;
     # this clears flat-color pockets between die-cut elements.
+    shade, shadow = _shaded_background(rgb, bg)
+    if image.shape[2] == 4:
+        shade &= image[..., 3] > 16
+        shadow &= image[..., 3] > 16
+    # Exclude only the confident foreground itself, not its 1 px seal: the
+    # shadow sits right against the white outline and cannot cross it.
+    shade &= delta <= 110
+    colourful = float(bg.max() - bg.min()) >= SHADOW_MIN_CHROMA
+    caption = np.zeros(delta.shape, bool)
     if pocket_cleanup:
-        connected_bg |= delta <= 16
+        if colourful:
+            caption = _caption_pixels((delta <= 16) | shade, delta <= 72, delta)
+        connected_bg |= (delta <= 16) & ~caption
         pocket = _enclosed_background_pockets(bg_labels, edge_labels, delta)
     else:
         pocket = np.zeros(delta.shape, bool)
     # Drop-shadow handling (see SHADE_*): a shaded rim touching the exterior.
-    shade, _ = _shaded_background(rgb, bg)
-    if image.shape[2] == 4:
-        shade &= image[..., 3] > 16
-    # Exclude only the confident foreground itself, not its 1 px seal: the
-    # shadow sits right against the white outline and cannot cross it.
-    shade &= delta <= 110
     exterior0 = np.isin(bg_labels, edge_labels[edge_labels != 0])
     rim_zone = cv2.dilate(exterior0.astype(np.uint8),
                           cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * SHADE_RIM_PX + 1,) * 2)) > 0
@@ -412,6 +470,14 @@ def detect_unframed_regions(image, expected_count: int = 0, protect=(), pocket_c
     pocket_pixels_restored = int(np.count_nonzero(foreground[pocket]))
     background_refill_prevented = int(np.count_nonzero(foreground[no_refill]))
     foreground = (((foreground > 0) & ~no_refill) | protected).astype(np.uint8)
+    joined_shadow = np.zeros(delta.shape, bool)
+    if pocket_cleanup and shadow_rim and colourful:
+        joined_shadow = _joined_shadow(foreground, shadow & ~caption) & ~protected
+        cleared = foreground.copy(); cleared[joined_shadow] = 0
+        if substantial_count(cleared) == substantial_count(foreground):
+            foreground = cleared
+        else:
+            joined_shadow[:] = False
     count, labels, stats, _ = cv2.connectedComponentsWithStats(foreground, 8)
     regions = []
     for label in range(1, count):
@@ -425,6 +491,9 @@ def detect_unframed_regions(image, expected_count: int = 0, protect=(), pocket_c
     masks = [m for _, m, _ in regions]
     ambiguous_pixels = int(np.count_nonzero((delta > 16) & (delta <= 72) & (~connected_bg)))
     overlaps = _bounds_overlap_significantly(rects)
+    sheet_like = ((delta <= 16) | shadow) & ~protected & ~caption
+    leftover = [_leftover_background(mask, sheet_like[y:y+rh, x:x+rw]) if colourful else 0
+                for (x, y, rw, rh), mask in zip(rects, masks)]
     report={'mode':'unframed','uniformity': uniformity,'background_rgb': bg.astype(int).tolist(),
             'region_count': len(rects), 'expected_count': int(expected_count),
             'overlap': overlaps, 'areas': [a for _, _, a in regions],
@@ -432,6 +501,8 @@ def detect_unframed_regions(image, expected_count: int = 0, protect=(), pocket_c
             'segmentation_cleanup': cleanup,
             'enclosed_background_pixels': int(np.count_nonzero(pocket)),
             'shaded_rim_pixels': int(np.count_nonzero(shaded_rim)),
+            'joined_shadow_pixels': int(np.count_nonzero(joined_shadow)),
+            'leftover_background': leftover,
             'protected_pixels': int(np.count_nonzero(protected)),
             'background_seed_pixels': int(np.count_nonzero(seeded & ~protected)),
             'pocket_cleanup': bool(pocket_cleanup), 'shadow_rim': bool(shadow_rim),

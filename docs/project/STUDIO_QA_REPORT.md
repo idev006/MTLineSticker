@@ -850,3 +850,20 @@ Owner decision: every project on this PC keeps its key in its own `.env`, with t
 - `.env` and `.env.*` are git-ignored; `.env.example` has no key. The ZIP command in the sharing guide copies named files only. Compressing the whole folder by hand would include the key.
 
 Tests: full suite `500 passed, 10 skipped`. No request was made with a real key, and the owner's key file was not changed.
+
+## 2026-12-17 — First live AI review, joined shadows and leftover warnings
+
+**Live AI review.** On the owner's request, one sheet copy (No.2 sheet 5) was sent once through the window with `google/gemini-3.5-flash-lite`: consent asked, "No" started nothing, 3.0 s, $0.0005, count 8 correct, pixels identical to the run without AI. It answered "none detected, high confidence" although sheet colour was visibly left between the parts. One sheet and one model only.
+
+**Local fix** (rules and limits in AI_HANDOFF.md). Compared old and new masks on 16 real sheets:
+
+| Sheets | Result |
+|---|---|
+| No.2 sheet 5 | 4,030 px of leftover sheet colour removed |
+| No.1 sheet 2 | holes in the caption "ยายอยู่" closed (169 px); they existed before this change. A first version of the new rule enlarged them and was corrected |
+| Other 8 grandmother sheets | 0–155 scattered px changed, no patch above 9 px |
+| เข้น้อย (grey, alpha and black sheets) | unchanged |
+
+Leftover warning: 7 stickers on No.2 sheet 5, where small patches were seen. Two warnings on No.1 (sheet 1 #02 with 54 px; sheet 2 #02, whose caption has the sheet's colour) look like false alarms. A pinhole of 17 px in "เอนหลัง" on No.1 sheet 2 was there before and remains.
+
+Tests: new `test_shadow_pockets.py` (6). Full suite: `506 passed, 10 skipped`. `desktop_e2e.py` on a copy of No.2: 26/26. Visual check: before/after of No.2 sheet 5 and the No.1 sheet 2 captions. Not covered: other sheet colours with a real set. Evidence: `output/pockets-20261217/`, `output/ai-live-20261217/`.
