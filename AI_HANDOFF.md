@@ -102,7 +102,7 @@ Batch processing copies a project snapshot into a Qt worker and dispatches enabl
 | Other sheet colours (green, blue…) | **NOT RUN** | Only magenta and purple-magenta sheets were tested with real sets. |
 | Live OpenRouter UI round-trip | **NOT CONCLUSIVE** | Mock / consent tests and Engine-level synthetic calls only. |
 | Fresh install on another PC | **NOT RUN** | The launcher was reviewed by reading and tested on this PC; the setuptools build pin and `--build-constraint` path have not run on a clean machine. No ZIP is built (by request); the 0.3.1 ZIP of 2026-09 is obsolete. |
-| Release time in About | `2026-12-17 08:45` | `release.RELEASED`; set it again before sharing this version. |
+| Release time in About | `2026-12-27 18:23` | `release.RELEASED`, set after the guides commit `e6682f9`. |
 | Human approval of sticker artwork | **Owner's decision** | Technical PASS never equals visual approval. |
 
 Useful commands, from the repository root:
