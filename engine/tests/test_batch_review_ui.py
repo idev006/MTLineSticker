@@ -35,8 +35,8 @@ def test_analysis_summary_displays_advisory_usage_and_trigger_without_secrets():
         'status':'advisory','mode':'auto','trigger_reasons':['ambiguous_pixels_at_least_500'],
         'response':'Count looks correct','model':'vendor/model','latency_seconds':1.25,
         'usage':{'total_tokens':25,'cost':0.0002},'api_key':'must-not-appear'}})
-    assert 'การวิเคราะห์: unframed · ok' in text
-    assert 'ambiguous_pixels_at_least_500' in text and '25 โทเคน' in text
+    assert 'การวิเคราะห์: ไม่มีกรอบ · ผ่าน' in text and 'OpenRouter: ได้คำแนะนำ (โหมด อัตโนมัติ)' in text
+    assert 'พิกเซลไม่แน่ใจตั้งแต่ 500' in text and '25 โทเคน' in text
     assert '0.0002' in text and 'Count looks correct' in text and 'vendor/model' in text
     assert 'must-not-appear' not in text
 
@@ -49,7 +49,7 @@ def test_failed_result_note_explains_local_block_before_ai_advice():
             'ai_review':{'status':'advisory','mode':'on','response':'{"count": 8}'}})
     note=result_note_text(job)
     assert 'สาเหตุที่ล้มเหลว: การวิเคราะห์แบบไม่มีกรอบหยุดไว้ (คาดไว้ 8 ดวง แต่ตรวจพบ 7 ดวง)' in note
-    assert 'การวิเคราะห์: unframed · review_required' in note
+    assert 'การวิเคราะห์: ไม่มีกรอบ · ต้องตรวจ' in note
     assert 'ตรวจพบ: 7 บริเวณสติกเกอร์ · ที่คาดไว้: 8' in note
     assert note.count('OpenRouter advisory:') == 0
     assert note.count('คำแนะนำเท่านั้น') == 1

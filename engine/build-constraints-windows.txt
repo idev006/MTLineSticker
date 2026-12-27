@@ -1,0 +1,2 @@
+# Tools that build this program during Install.bat; the version that built the tested install.
+setuptools==84.2.1

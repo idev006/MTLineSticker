@@ -11,6 +11,7 @@ openrouter.toml
 .env.*
 !.env.example
 /results/
+/settings/
 /sets/*/out/
 .venv-broken-*/
 logs/

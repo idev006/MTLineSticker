@@ -2,12 +2,13 @@
 from dataclasses import asdict
 import json
 from pathlib import Path
-from PySide6.QtCore import QThread,Signal,QTimer,QSettings,QUrl
+from PySide6.QtCore import QThread,Signal,QTimer,QUrl
 from PySide6.QtGui import QColor,QDesktopServices
 from PySide6.QtWidgets import (QDialog,QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,
     QLabel,QComboBox,QSpinBox,QCheckBox,QPushButton,QColorDialog,QFileDialog,QMessageBox)
 from .canvas import CanvasConfig,preview_canvas_with_layout,export_canvases
 from .guidance_ui import ImageCanvas
+from .app_settings import open_settings
 from .thai_ui import thai_message
 from .window_fit import fit_to_screen
 
@@ -28,7 +29,7 @@ class CanvasDialog(QDialog):
         self.setWindowTitle('เตรียมผืนภาพจากสติกเกอร์ที่ประมวลผลแล้ว'); fit_to_screen(self,850,640)
         self.groups=groups; self.previous_scopes=previous_scopes or {}
         self.worker=None; self.result_path=None; self.color='#FFFFFF'
-        self.settings=QSettings('MT','LineStickerStudio')
+        self.settings=open_settings()
         layout=QVBoxLayout(self)
         info=QLabel('การส่งออกเพิ่มเติม · ใช้ PNG ล่าสุดที่ประมวลผลหรือแก้แล้ว · ไฟล์เดิมไม่เปลี่ยน\nวางตัวงานกึ่งกลางทั้งแนวนอนและแนวตั้ง โดยคงสัดส่วนเดิม')
         info.setWordWrap(True); layout.addWidget(info)

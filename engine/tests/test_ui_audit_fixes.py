@@ -32,7 +32,7 @@ def test_about_shows_declared_version_not_stale_install_metadata():
     dialog.close()
 
 
-def test_window_settings_never_touch_the_real_registry(isolated_qsettings):
+def test_window_settings_never_touch_the_real_ones(isolated_qsettings):
     app()
     window = BatchWindow()
     assert Path(window.settings.fileName()) == isolated_qsettings

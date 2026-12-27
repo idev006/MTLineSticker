@@ -33,7 +33,7 @@ def main():
     win = BatchWindow(); win.show()
     if not smoke_test:
         reporter.window = win
-        win.enable_recovery(PathManager.config_dir() / 'recovery')
+        win.enable_recovery(PathManager.settings_dir() / 'recovery', [PathManager.config_dir() / 'recovery'])
         QTimer.singleShot(0, win.offer_recovery)
     else:
         for name in ('USER_MANUAL_TH', 'STICKER_PROMPTS_TH'):

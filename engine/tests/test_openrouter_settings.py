@@ -220,10 +220,11 @@ def test_program_exits_cleanly_after_using_the_window(tmp_path):
     import subprocess, sys
     script="""
 import sys
-from PySide6.QtCore import QSettings, QTimer
+from pathlib import Path
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
-from line_sticker_pipeline import batch_ui, openrouter_client as c
-batch_ui.QSettings=lambda *a:QSettings(sys.argv[1],QSettings.IniFormat)
+from line_sticker_pipeline import app_settings, batch_ui, openrouter_client as c
+app_settings.settings_file=lambda:Path(sys.argv[1]); app_settings.old_values=dict
 c.saved_values=lambda:{'api_key':'k','model':'a/b'}
 c.list_models=lambda:[{'id':f'p/model-{i}','architecture':{'input_modalities':['image'],'output_modalities':['text']}} for i in range(250)]
 def main():

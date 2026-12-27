@@ -34,7 +34,35 @@ class PathManager:
         return Path(value).expanduser().resolve()
 
     @staticmethod
+    def dated_folder(root: Path, prefix: str) -> Path:
+        """A new folder name that sorts by time, e.g. reviewed-2026-12-27_1430."""
+        from datetime import datetime
+        base = f'{prefix}-{datetime.now():%Y-%m-%d_%H%M}'
+        candidate, number = Path(root) / base, 2
+        while candidate.exists():
+            candidate, number = Path(root) / f'{base}-{number}', number + 1
+        return candidate
+
+    @classmethod
+    def to_portable(cls, value: str | Path) -> str:
+        """Text to store: relative when inside the program folder, so it survives a move."""
+        if not str(value): return ''
+        path, root = cls.resolve(value), cls.application_root()
+        return path.relative_to(root).as_posix() if path.is_relative_to(root) else str(path)
+
+    @classmethod
+    def from_portable(cls, text: str) -> str:
+        return str(cls.application_root() / text) if text else ''
+
+    @classmethod
+    def settings_dir(cls) -> Path:
+        """Settings and recovery copies of this copy of the program. The folder may
+        be a link to another drive, so it is not checked like a bundled resource."""
+        return cls.application_root() / 'settings'
+
+    @staticmethod
     def config_dir() -> Path:
+        """Per-user folder of earlier versions; only read for what they left there."""
         if sys.platform == 'win32':
             base = Path(os.environ.get('APPDATA', Path.home() / 'AppData' / 'Roaming'))
         elif sys.platform == 'darwin':

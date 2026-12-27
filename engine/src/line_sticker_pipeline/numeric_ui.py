@@ -1,6 +1,6 @@
 """Reusable presentation-only scalar control with precise keyboard input."""
 from PySide6.QtCore import Qt, Signal, QLocale
-from PySide6.QtWidgets import QWidget, QHBoxLayout, QSlider, QSpinBox, QPushButton, QAbstractSpinBox
+from PySide6.QtWidgets import QWidget, QHBoxLayout, QSlider, QSpinBox, QPushButton, QAbstractSpinBox, QComboBox
 
 
 class FocusSlider(QSlider):
@@ -10,6 +10,16 @@ class FocusSlider(QSlider):
 
 
 class FocusSpin(QSpinBox):
+    def wheelEvent(self,event):
+        if self.hasFocus(): super().wheelEvent(event)
+        else: event.ignore()
+
+
+class FocusCombo(QComboBox):
+    """Scrolling the panel over a closed list must not change the setting."""
+    def __init__(self,*args):
+        super().__init__(*args); self.setFocusPolicy(Qt.StrongFocus)
+
     def wheelEvent(self,event):
         if self.hasFocus(): super().wheelEvent(event)
         else: event.ignore()

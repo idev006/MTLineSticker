@@ -3,7 +3,7 @@ from pathlib import Path
 import json
 import shutil
 import tempfile
-import uuid
+from .paths import PathManager
 from .engine import sha256_file
 from .validator import StaticStickerValidator
 from .paired_outputs import pair_state
@@ -35,7 +35,7 @@ def reviewed_rows(project):
 def export_reviewed(project,destination):
     rows=reviewed_rows(project)
     root=Path(destination).expanduser().resolve(); root.mkdir(parents=True,exist_ok=True)
-    target=root/('reviewed-'+uuid.uuid4().hex)
+    target=PathManager.dated_folder(root,'reviewed')
     with tempfile.TemporaryDirectory(prefix='.export-',dir=root) as temporary:
         stage=Path(temporary)/'collection'; stage.mkdir()
         prepared=stage/'stickers-370x320'; prepared.mkdir()

@@ -1,6 +1,6 @@
 """Automatic recovery copies of unsaved projects.
 
-Each open window writes its own copy under <config dir>/recovery, never over
+Each open window writes its own copy under settings/recovery, never over
 the user's project file. A lock file marks a copy as belonging to a running
 program, so a second window does not offer work that is still open. The lock
 of a crashed program is released by QLockFile, which checks the process.
@@ -15,6 +15,7 @@ import uuid
 from PySide6.QtCore import QLockFile
 
 from .batch_project import BatchProject
+from .paths import PathManager
 
 PROJECT_FILE = 'project.json'
 INFO_FILE = 'info.json'
@@ -55,7 +56,8 @@ def _lock(root,name):
 
 
 class RecoveryStore:
-    def __init__(self,root):
+    def __init__(self,root,old_roots=()):
+        self.old_roots=[Path(p) for p in old_roots]     # places of earlier versions, only read and emptied
         self.root=Path(root); self.name=uuid.uuid4().hex
         self.folder=self.root/self.name; self.lock=None
 
@@ -65,7 +67,8 @@ class RecoveryStore:
             self.lock=_lock(self.root,self.name)
             if self.lock is None: raise OSError('Could not lock the recovery copy')
         self.folder.mkdir(exist_ok=True)
-        (self.folder/INFO_FILE).write_text(json.dumps({'project_path':str(project_path or '')}),encoding='utf-8')
+        (self.folder/INFO_FILE).write_text(json.dumps(
+            {'project_path':PathManager.to_portable(project_path or ''),'folder':str(self.folder.resolve())}),encoding='utf-8')
         project.save(self.folder/PROJECT_FILE)
 
     def clear(self):
@@ -79,19 +82,22 @@ class RecoveryStore:
         """Copies whose program is gone, newest first. Each one stays locked
         until delete() or keep() is called."""
         found=[]
-        if not self.root.is_dir(): return found
-        for folder in self.root.iterdir():
+        roots=[root for root in (self.root,*self.old_roots) if root.is_dir()]
+        for folder in (folder for root in roots for folder in root.iterdir()):
             if not folder.is_dir() or folder==self.folder: continue
-            lock=_lock(self.root,folder.name)
+            lock=_lock(folder.parent,folder.name)
             if lock is None: continue
             path=folder/PROJECT_FILE
             try: saved_at=datetime.fromtimestamp(path.stat().st_mtime)
             except OSError:
                 _remove(folder); lock.unlock(); continue
             work=RecoveredWork(folder,lock,saved_at)
-            try: work.project_path=str(json.loads((folder/INFO_FILE).read_text(encoding='utf-8'))['project_path'])
-            except (OSError,ValueError,KeyError,TypeError): pass
-            try: work.project=BatchProject.load(path)
+            saved_in=None
+            try:
+                info=json.loads((folder/INFO_FILE).read_text(encoding='utf-8'))
+                work.project_path=PathManager.from_portable(str(info['project_path'])); saved_in=info.get('folder')
+            except (OSError,ValueError,KeyError,TypeError,AttributeError): pass
+            try: work.project=BatchProject.load(path,saved_in if isinstance(saved_in,str) else None)
             except (OSError,ValueError) as exc: work.error=str(exc)
             found.append(work)
         return sorted(found,key=lambda work:work.saved_at,reverse=True)

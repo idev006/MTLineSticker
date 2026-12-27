@@ -3,7 +3,7 @@
 Run through desktop_e2e.py (it supplies the __main__ guard that spawned batch
 workers need). Native pickers and message boxes are answered here; every
 dialog is the real application dialog. Settings go to a private INI, never the
-user's registry. Writes WORKDIR/report.json.
+user's settings. Writes WORKDIR/report.json.
 """
 import json, os, shutil, sys, time, traceback
 from pathlib import Path
@@ -24,7 +24,7 @@ N = len(SHEETS)
 assert N >= 5, 'need a folder with at least 5 sheet PNGs'
 for name in ('out', 'export', 'canvas', 'presets'): (WORK / name).mkdir()
 
-from PySide6.QtCore import QSettings, QUrl
+from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox, QInputDialog
 app = QApplication([])
@@ -32,8 +32,8 @@ from line_sticker_pipeline.locale_ui import configure_locale; configure_locale()
 from line_sticker_pipeline.thai_ui import install_qt_thai; install_qt_thai(app)
 import line_sticker_pipeline.batch_ui as batch_ui
 import line_sticker_pipeline.canvas_ui as canvas_ui
-ini = str(WORK / 'settings.ini')
-batch_ui.QSettings = canvas_ui.QSettings = lambda *a: QSettings(ini, QSettings.IniFormat)
+from line_sticker_pipeline import app_settings
+app_settings.settings_file = lambda: WORK / 'settings.ini'; app_settings.old_values = dict
 from line_sticker_pipeline import workflow_ui, mask_editor_ui, sticker_task_ui, guidance_ui, about_ui, inspection_ui
 from line_sticker_pipeline.batch_ui import BatchWindow, FolderImportDialog
 
@@ -223,10 +223,10 @@ def _():
     select_sheet(0); w.frame.setValue(0)
     w.item_form.inputs['fit_margin'].setValue(14); app.processEvents()
     for i in (0, 1): w.tree.topLevelItem(i).setSelected(True)
-    w.apply_selected()
+    answers['question'].append(QMessageBox.Yes); w.apply_selected()
     assert P().jobs[1].overrides.get('fit_margin') == 14, P().jobs[1].overrides
     for i in (0, 1):
-        select_sheet(i); w.reset_target()
+        select_sheet(i); answers['question'].append(QMessageBox.Yes); w.reset_target()
     assert 'fit_margin' not in P().jobs[0].overrides and 'fit_margin' not in P().jobs[1].overrides
     return 'คัดลอกและรีเซ็ตได้'
 
@@ -241,7 +241,7 @@ def _():
     w.pick_background()
     marks = P().effective(P().job(job.id), 3).background_guidance
     assert marks and marks[-1]['kind'] == 'protect', marks
-    w.reset_target(); return f'จุดป้องกัน {len(marks)} จุด แล้วรีเซ็ต'
+    answers['question'].append(QMessageBox.Yes); w.reset_target(); return f'จุดป้องกัน {len(marks)} จุด แล้วรีเซ็ต'
 
 @step('ลบสีกรอบเฉพาะพื้นที่ (ดวงที่ 2)')
 def _():
@@ -254,18 +254,18 @@ def _():
     w.scoped_cleanup()
     rules = P().effective(P().job(job.id), 2).scoped_cleanup
     assert rules, 'no rule saved'
-    w.reset_target(); return f'กฎ {len(rules)} ข้อ แล้วรีเซ็ต'
+    answers['question'].append(QMessageBox.Yes); w.reset_target(); return f'กฎ {len(rules)} ข้อ แล้วรีเซ็ต'
 
 @step('บันทึกค่าของเป้าหมายนี้ / โหลดค่าที่บันทึกไว้')
 def _():
     job = select_sheet(4); w.frame.setValue(0)
     w.item_form.inputs['fit_margin'].setValue(16); app.processEvents()
     preset = WORK / 'presets' / 'sheet5.json'; answers['save'].append(str(preset)); w.save_target_preset()
-    assert preset.is_file(); w.reset_target()
+    assert preset.is_file(); answers['question'].append(QMessageBox.Yes); w.reset_target()
     other = select_sheet(3); answers['open'].append(str(preset)); w.load_preset()
     other = P().job(other.id)
     assert other.overrides.get('fit_margin') == 16, other.overrides.get('fit_margin')
-    w.reset_target(); return 'บันทึกและโหลดได้'
+    answers['question'].append(QMessageBox.Yes); w.reset_target(); return 'บันทึกและโหลดได้'
 
 @step('ทำต่อที่ค้าง (หลังเปลี่ยนค่า)')
 def _():

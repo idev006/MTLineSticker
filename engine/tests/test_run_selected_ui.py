@@ -102,7 +102,9 @@ def test_active_batch_window_exposes_sheet_modes_and_requires_remote_consent(tmp
     second=tmp_path/'second.png'; make_sheet(second); w.project.add_files([second]); w.refresh_tree(); app.processEvents()
     for row in (0,1): w.tree.topLevelItem(row).setSelected(True)
     w.tree.setCurrentItem(w.tree.topLevelItem(0)); w.frame.setValue(1); app.processEvents()
-    w.apply_selected()
+    w.tree.topLevelItem(1).setSelected(True)   # setCurrentItem drops the other selection
+    asked=[]; monkeypatch.setattr(QMessageBox,'question',lambda *a:asked.append(a[2]) or QMessageBox.Yes)
+    w.apply_selected(); assert '1 ชีตที่เลือก' in asked[0]
     assert 'analysis_mode' not in w.project.jobs[1].overrides
     assert 'ai_mode' not in w.project.jobs[1].overrides
     w.frame.setValue(0); app.processEvents()

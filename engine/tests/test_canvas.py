@@ -77,9 +77,6 @@ def test_canvas_dialog_preview_and_scope(tmp_path,monkeypatch):
     pytest.importorskip('PySide6')
     from PySide6.QtWidgets import QApplication,QFileDialog
     from PySide6.QtTest import QTest
-    from PySide6.QtCore import QSettings
-    import line_sticker_pipeline.canvas_ui as canvas_ui
-    monkeypatch.setattr(canvas_ui,'QSettings',lambda *args:QSettings(str(tmp_path/'test-settings.ini'),QSettings.IniFormat))
     from line_sticker_pipeline.canvas_ui import CanvasDialog
     app=QApplication.instance() or QApplication([])
     p=tmp_path/'edited.png'; Image.new('RGBA',(30,20),'red').save(p)

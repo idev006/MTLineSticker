@@ -867,3 +867,33 @@ Tests: full suite `500 passed, 10 skipped`. No request was made with a real key,
 Leftover warning: 7 stickers on No.2 sheet 5, where small patches were seen. Two warnings on No.1 (sheet 1 #02 with 54 px; sheet 2 #02, whose caption has the sheet's colour) look like false alarms. A pinhole of 17 px in "เอนหลัง" on No.1 sheet 2 was there before and remains.
 
 Tests: new `test_shadow_pockets.py` (6). Full suite: `506 passed, 10 skipped`. `desktop_e2e.py` on a copy of No.2: 26/26. Visual check: before/after of No.2 sheet 5 and the No.1 sheet 2 captions. Not covered: other sheet colours with a real set. Evidence: `output/pockets-20261217/`, `output/ai-live-20261217/`.
+
+## 2026-12-17 — Settings kept in the program folder
+
+Owner decision. Window settings moved from the registry to `settings/settings.ini`, recovery copies from `%APPDATA%` to `settings/recovery`; the folder is git-ignored. On first start the registry values are copied once and the registry is left as it was. Recovery copies left by an earlier version are still offered.
+
+Checked on this PC: the output folder, advanced switch, splitter and canvas values were copied unchanged; the test-made file was then removed so the owner's first start copies again. Not covered: a program folder that cannot be written to.
+
+`test_killed_program_leaves_work_that_can_be_restored` failed 4 of 12 repeats. Cause: `.venv\Scripts\python.exe` is only a launcher; the real program lived up to 0.9 s after it was killed and still held its lock. The same delay was measured with the previous code. The test now waits for the lock. Evidence for the window flow: `output/pockets-20261217/e2e-settings/`.
+
+## 2026-12-17 — Portable program folder (except .venv)
+
+- **Copied folder ran the original's code.** `.venv` points to the folder it was installed from, so a copy on the same PC opened the original's code and settings. Reproduced with the old launcher in a copy at a path with Thai letters and a space: settings were written in the original folder. With the new launcher they are written in the copy.
+- Output folder and recovery project path are stored relative to the program folder when inside it. A recovery copy also finds pictures that did not move with the folder.
+
+Not covered: another PC, and a fresh `.venv` installation (read only, not run).
+
+Full suite: `513 passed, 10 skipped`. `desktop_e2e.py` on a copy of No.2: 26/26 (`output/pockets-20261217/e2e-portable/`). In one earlier run two `test_problem_report.py` tests failed: they waited only 150 ms. Slowing the log write by 200 ms reproduced both failures; the tests now wait for the result.
+
+## 2026-12-27 — Team review, group 1 fixes
+
+Four read-only reviewers (settings change, engine, workflow and manual, install and maintenance). Reproduced here before fixing:
+- One mouse-wheel step over the sheet-style list in the defaults tab made all 5 sheets of a finished project STALE.
+- A synthetic white sheet: the die-cut border and white eyes were cut away, status ok (0 opaque white pixels, 17,612 on magenta).
+- Touching stickers: 2 regions of 4 faces each, status ok, because the expected count was 0.
+
+Fixed: focus-only wheel on lists; STALE only when render keys change; new sheets expect 8 (setting); light sheets blocked in Unframed; confirmation before reset and copy to other sheets; Thai text in system details; export folders named by date and time; launcher pins setuptools, accepts Python 3.12–3.14 only, clears PYTHONHOME/PYTHONPATH/PYTHONSTARTUP, removes the install mark before pip, and the batch files pause when the script cannot run; unused ZIP builder removed.
+
+Not covered: Grid sheets with white cells (manual says to check borders); setuptools pin and `--build-constraint` checked by reading and on this PC's pip 26.2.1 only, no fresh install was run.
+
+Full suite: `523 passed, 10 skipped, 1 failed` (11 min). The failure, `test_desktop_opens_detached_and_reports_an_early_crash`, is unchanged code (`Start-DesktopWindow`); it then passed 19 of 20 runs alone. The same 3-second window can miss a slow crash for users; fixing it needs a ready signal from the program (open). `desktop_e2e.py` on a copy of No.2: 26/26.

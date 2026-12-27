@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import textwrap
+import time
 from pathlib import Path
 
 import pytest
@@ -131,9 +132,10 @@ def test_killed_program_leaves_work_that_can_be_restored(tmp_path,app):
     script=textwrap.dedent('''
         import sys
         from PySide6.QtWidgets import QApplication
-        from PySide6.QtCore import QSettings, QTimer
-        from line_sticker_pipeline import batch_ui
-        batch_ui.QSettings=lambda *a:QSettings(sys.argv[3],QSettings.IniFormat)
+        from pathlib import Path
+        from PySide6.QtCore import QTimer
+        from line_sticker_pipeline import app_settings, batch_ui
+        app_settings.settings_file=lambda:Path(sys.argv[3]); app_settings.old_values=dict
         app=QApplication([]); w=batch_ui.BatchWindow(); w.enable_recovery(sys.argv[2])
         w.show_project(batch_ui.BatchProject.load(sys.argv[1]),None); w.mark_dirty()
         def check():
@@ -148,7 +150,10 @@ def test_killed_program_leaves_work_that_can_be_restored(tmp_path,app):
         assert RecoveryStore(root).abandoned()==[]          # still running
     finally:
         child.kill(); child.wait(); child.stdout.close()
-    found=RecoveryStore(root).abandoned()
+    # In a Windows venv, python.exe only starts the real program, which can
+    # outlive it by about a second and holds the lock until then.
+    deadline=time.monotonic()+15
+    while not (found:=RecoveryStore(root).abandoned()) and time.monotonic()<deadline: time.sleep(.05)
     assert len(found)==1 and found[0].project.review_state(found[0].project.job(jid),1)=='APPROVED'
 
 

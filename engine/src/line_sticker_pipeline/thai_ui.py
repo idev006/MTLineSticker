@@ -19,6 +19,13 @@ SHEET_STATE_TEXT = {
 }
 PAIR_TEXT = {'SYNCED': 'ครบคู่', 'EMPTY': 'ยังไม่มีผล'}
 AI_MODE_TEXT = {'on': 'เปิด', 'auto': 'อัตโนมัติ', 'off': 'ปิด'}
+ANALYSIS_MODE_TEXT = {'unframed': 'ไม่มีกรอบ', 'grid': 'มีกรอบ'}
+AI_STATUS_TEXT = {'not_requested': 'ไม่ได้ส่งตรวจ', 'advisory': 'ได้คำแนะนำ', 'unavailable': 'ใช้งานไม่ได้',
+                  'failed': 'ล้มเหลว', 'ok': 'ได้คำแนะนำ'}
+AI_REASON_TEXT = {'AI mode is Off': 'ปิดตัวช่วย AI อยู่', 'Auto triggers were not met': 'ไม่เข้าเงื่อนไขส่งตรวจอัตโนมัติ'}
+AI_TRIGGER_TEXT = {'mode_on': 'เปิดตัวช่วยไว้', 'local_status_not_ok': 'ผลวิเคราะห์ในเครื่องไม่ผ่าน',
+                   'border_uniformity_below_0.90': 'ขอบชีตสม่ำเสมอต่ำกว่า 0.90', 'candidate_overlap': 'ขอบเขตซ้อนกัน',
+                   'inferred_grid_frame': 'มีกรอบที่สร้างจากข้างเคียง', 'ambiguous_pixels_at_least_500': 'พิกเซลไม่แน่ใจตั้งแต่ 500'}
 
 # Qt's own button and dialog texts (no Thai catalogue ships with PySide6).
 QT_TEXT = {
@@ -83,7 +90,8 @@ TOOL_TEXT = {
     'Restore': 'แปรงคืนค่า', 'Source': 'คืนจากต้นฉบับ',
 }
 
-UNFRAMED_STATUS_TEXT = {'ok': 'ผ่าน', 'review_required': 'ต้องตรวจ', 'uncertain_background': 'พื้นชีตไม่สม่ำเสมอ'}
+UNFRAMED_STATUS_TEXT = {'ok': 'ผ่าน', 'review_required': 'ต้องตรวจ', 'uncertain_background': 'พื้นชีตไม่สม่ำเสมอ',
+                       'light_background': 'พื้นชีตสีอ่อนเกินไป'}
 
 # Messages produced by the processing layer stay English in reports and tests;
 # they are translated only when shown. Unknown text is shown unchanged.
@@ -137,6 +145,8 @@ _MESSAGES = [
     (r'Sticker (\d+): (.+)', lambda m: f'สติกเกอร์ {m[1]}: {thai_message(m[2])}'),
     (r'Sheet border is not sufficiently uniform \(([\d.]+); minimum 0\.72\)', r'ขอบชีตสีไม่สม่ำเสมอพอ (\1 ต้องไม่ต่ำกว่า 0.72)'),
     (r'No sticker regions detected', 'ไม่พบบริเวณสติกเกอร์'),
+    (r'Sheet background is too close to white; white die-cut borders would be removed',
+     'พื้นชีตเป็นสีขาวหรือสีอ่อนเกินไป ขอบขาวของสติกเกอร์จะถูกลบไปด้วย ให้สร้างชีตใหม่บนพื้นสีสด เช่น เขียวหรือชมพูเข้ม'),
     (r'Detected sticker bounds overlap', 'ขอบเขตสติกเกอร์ที่ตรวจพบซ้อนกัน'),
     (r'Visible alpha outside detected stickers exceeds 2%; inspect the source', 'มีพิกเซลที่มองเห็นอยู่นอกสติกเกอร์เกิน 2% ให้ตรวจต้นฉบับ'),
     (r'Selection requires at least three finite points', 'พื้นที่เลือกต้องมีอย่างน้อย 3 จุด'),

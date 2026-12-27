@@ -3,7 +3,7 @@ from copy import deepcopy
 from pathlib import Path
 import threading
 
-from PySide6.QtCore import Qt, QThread, Signal, QSettings, QUrl, QSize, QEvent, QTimer, QItemSelectionModel
+from PySide6.QtCore import Qt, QThread, Signal, QUrl, QSize, QEvent, QTimer, QItemSelectionModel
 from PySide6.QtGui import QPixmap, QColor, QDesktopServices, QIcon
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QSplitter, QTreeWidget, QTreeWidgetItem, QAbstractItemView,
@@ -16,9 +16,12 @@ from .config import StudioConfig
 from .proof_colors import PROOF_COLORS, DEFAULT_PROOF_COLOR
 from dataclasses import asdict
 from .guidance_ui import ImageCanvas, BackgroundDialog
-from .numeric_ui import NumericControl
+from .numeric_ui import FocusCombo, FocusSpin, NumericControl
 from .scanner import scan_folder
-from .thai_ui import status_text, sheet_state_text, pair_text, revision_label, AI_MODE_TEXT, thai_message
+from .app_settings import open_settings
+from .paths import PathManager
+from .thai_ui import (status_text, sheet_state_text, pair_text, revision_label, AI_MODE_TEXT, thai_message,
+                      ANALYSIS_MODE_TEXT, AI_STATUS_TEXT, AI_REASON_TEXT, AI_TRIGGER_TEXT, UNFRAMED_STATUS_TEXT)
 from .window_fit import fit_to_screen
 from .settings_layout import TABS, LAYOUT, STYLE_PRESETS, CUSTOM_STYLE, matching_style, visible as setting_visible
 import time
@@ -37,7 +40,7 @@ def analysis_summary(report):
     if not report: return 'ยังไม่มีรายงานการวิเคราะห์ของการประมวลผลล่าสุด'
     analysis=report.get('analysis',report)
     mode=analysis.get('mode','unknown'); state=analysis.get('status','unknown')
-    text=f'การวิเคราะห์: {mode} · {state}'
+    text=f'การวิเคราะห์: {ANALYSIS_MODE_TEXT.get(mode,mode)} · {UNFRAMED_STATUS_TEXT.get(state,state)}'
     if 'region_count' in analysis:
         text+=f"\nตรวจพบ: {analysis['region_count']} บริเวณสติกเกอร์"
         if analysis.get('expected_count'):
@@ -46,10 +49,11 @@ def analysis_summary(report):
         text+='\nผลวิเคราะห์ในเครื่อง: '+thai_message(str(analysis['reason']))
     ai=analysis.get('ai_review',{})
     if ai:
-        text+=f"\nOpenRouter: {ai.get('status','unknown')} ({ai.get('mode','unknown')})"
+        status,mode=ai.get('status','unknown'),ai.get('mode','unknown')
+        text+=f"\nOpenRouter: {AI_STATUS_TEXT.get(status,status)} (โหมด {AI_MODE_TEXT.get(mode,mode)})"
         reasons=ai.get('trigger_reasons',[])
-        if reasons: text+=' · เหตุที่ส่งตรวจ: '+', '.join(reasons)
-        if ai.get('reason'): text+=' · '+ai['reason']
+        if reasons: text+=' · เหตุที่ส่งตรวจ: '+', '.join(AI_TRIGGER_TEXT.get(r,r) for r in reasons)
+        if ai.get('reason'): text+=' · '+AI_REASON_TEXT.get(ai['reason'],ai['reason'])
         if ai.get('model'): text+=' · โมเดล: '+str(ai['model'])
         if ai.get('latency_seconds') is not None: text+=f" · {ai['latency_seconds']} วินาที"
         usage=ai.get('usage')
@@ -133,7 +137,7 @@ class ResultCard(QWidget):
         self.canvas.background=common
         layout.addWidget(self.canvas,1)
         layout.addWidget(QLabel(f'{frame:02d}  ·  {Path(path).name}'))
-        self.color=QComboBox(); self.color.addItems(['ใช้พื้นหลังร่วม',*PROOF_COLORS,'กำหนดเอง…'])
+        self.color=FocusCombo(); self.color.addItems(['ใช้พื้นหลังร่วม',*PROOF_COLORS,'กำหนดเอง…'])
         self.color.currentTextChanged.connect(self.change_color); layout.addWidget(self.color)
         layout.addWidget(button('แก้ค่าของสติกเกอร์นี้',lambda:self.selected.emit(frame)))
         layout.addWidget(button('แก้ไขภาพ',lambda:self.editRequested.emit(frame),True))
@@ -189,7 +193,7 @@ class SettingsForm(QWidget):
         for section in TABS:
             page=QWidget(); form=QFormLayout(page); form.setRowWrapPolicy(QFormLayout.WrapAllRows)
             forms[section]=form; self.sections.addTab(page,section)
-        self.style=QComboBox(); self.style.setAccessibleName('รูปแบบชีต')
+        self.style=FocusCombo(); self.style.setAccessibleName('รูปแบบชีต')
         for key,(label,_) in STYLE_PRESETS.items(): self.style.addItem(label,key)
         self.style.addItem('กำหนดเอง',CUSTOM_STYLE)
         self.style.setToolTip('ตั้งค่าหลายข้อพร้อมกันตามลักษณะชีต แล้วปรับเพิ่มได้ ถ้าค่าไม่ตรงชุดใดจะแสดง กำหนดเอง')
@@ -218,21 +222,21 @@ class SettingsForm(QWidget):
             title=names[key]; layout=forms[LAYOUT[key][0]]; self.rows[key]=layout
             label=QLabel(title); self.labels[key]=(label,title)
             if key=='background_mode':
-                control=QComboBox()
+                control=FocusCombo()
                 for text,value in [('ตรวจหาอัตโนมัติ','auto'),('ลบพื้นหลัง','remove'),('ไม่ลบพื้นหลัง','keep')]: control.addItem(text,value)
                 control.currentIndexChanged.connect(lambda _:self.emit_change('background_mode',self.inputs['background_mode'].currentData()))
             elif key=='analysis_mode':
-                control=QComboBox(); control.setAccessibleName('วิธีแยกชีต')
+                control=FocusCombo(); control.setAccessibleName('วิธีแยกชีต')
                 control.addItem('มีกรอบ (ตาราง)','grid'); control.addItem('ไม่มีกรอบ','unframed')
                 control.setToolTip('เลือกวิธีแยกสติกเกอร์ออกจากทั้งชีต โหมดไม่มีกรอบต้องแยกรูปทรงออกจากพื้นชีตได้อย่างมั่นใจ')
                 control.currentIndexChanged.connect(lambda _:self.emit_change('analysis_mode',self.inputs['analysis_mode'].currentData()))
             elif key=='ai_mode':
-                control=QComboBox(); control.setAccessibleName('โหมดตัวช่วย OpenRouter')
+                control=FocusCombo(); control.setAccessibleName('โหมดตัวช่วย OpenRouter')
                 control.addItem('ปิด','off'); control.addItem('เปิด','on'); control.addItem('อัตโนมัติ','auto')
                 control.setToolTip('เปิด: ขอคำแนะนำทุกชีต · อัตโนมัติ: ขอเมื่อการวิเคราะห์ในเครื่องไม่แน่ใจ ภาพต้นฉบับที่เลือกอาจถูกส่งไป OpenRouter และอาจมีค่าใช้จ่าย AI ไม่เปลี่ยนพิกเซลและข้ามการตรวจความปลอดภัยในเครื่องไม่ได้')
                 control.currentIndexChanged.connect(lambda _:self.emit_change('ai_mode',self.inputs['ai_mode'].currentData()))
             elif key=='frame_cut_method':
-                control=QComboBox()
+                control=FocusCombo()
                 for text,value in [('วัดขอบในของกรอบ (แนะนำ)','inner_edge'),('ขอบใน + ล้างส่วนที่ติดกรอบ','inner_connected'),('ตัดเข้าคงที่อย่างเดียว','fixed_inset'),('ลบสีแบบเดิม (ระวัง)','legacy_color')]: control.addItem(text,value)
                 control.currentIndexChanged.connect(lambda _:self.emit_change('frame_cut_method',self.inputs['frame_cut_method'].currentData()))
             elif key in ('remove_frame_numbers','remove_printed_frame','crop_separate_sides','alpha_haze_cleanup','unframed_edge_unmix',
@@ -274,13 +278,13 @@ class SettingsForm(QWidget):
         line_note.setWordWrap(True); forms['ผลลัพธ์'].addRow(line_note)
         self.show_advanced=QCheckBox('แสดงค่าขั้นสูง')
         self.show_advanced.setToolTip('ค่าที่ไม่ค่อยต้องเปลี่ยน ซ่อนไว้แล้วใช้ค่าที่ปลอดภัย การซ่อนไม่ได้ปิดค่านั้น')
-        self.show_advanced.setChecked(str(QSettings('MTDEV','BatchWorkspace').value('show_advanced_settings','false')).lower()=='true')
+        self.show_advanced.setChecked(str(open_settings().value('show_advanced_settings','false')).lower()=='true')
         self.show_advanced.toggled.connect(self.toggle_advanced); outer.addWidget(self.show_advanced)
         self.hidden_note=QLabel(''); self.hidden_note.setWordWrap(True); outer.addWidget(self.hidden_note)
         self.update_visibility()
 
     def toggle_advanced(self,checked):
-        QSettings('MTDEV','BatchWorkspace').setValue('show_advanced_settings',bool(checked))
+        open_settings().setValue('show_advanced_settings',bool(checked))
         self.update_visibility()
 
     def update_visibility(self):
@@ -425,7 +429,7 @@ class BatchWindow(QMainWindow):
         self.recovery_timer.timeout.connect(self.write_recovery)
         self.worker=None; self.current_id=None; self.common=DEFAULT_PROOF_COLOR; self.cards=[]; self.loading=False
         self.output_root=None  # chosen once per opened project, then reused by every run
-        self.settings=QSettings('MTDEV','BatchWorkspace')
+        self.settings=open_settings()
         self.setWindowTitle('MT LINE Sticker Studio — พื้นที่ทำงาน'); fit_to_screen(self,1440,900); self.setMinimumSize(1020,680)
 
         root=QWidget(); self.setCentralWidget(root); outer=QVBoxLayout(root); outer.setContentsMargins(8,6,8,6)
@@ -482,9 +486,9 @@ class BatchWindow(QMainWindow):
         self.source.placeholder='เลือกชีตทางซ้ายเพื่อดูภาพต้นฉบับ\nหรือกด เพิ่มไฟล์ / เพิ่มโฟลเดอร์ เพื่อเริ่มงาน'
         self.tabs.addTab(self.source,'ต้นฉบับ')
         result_page=QWidget(); rl=QVBoxLayout(result_page)
-        proof=QHBoxLayout(); self.background=QComboBox(); self.background.addItems([*PROOF_COLORS,'กำหนดเอง…'])
+        proof=QHBoxLayout(); self.background=FocusCombo(); self.background.addItems([*PROOF_COLORS,'กำหนดเอง…'])
         self.background.currentTextChanged.connect(self.proof_color)
-        self.output_view=QComboBox(); self.output_view.addItem('พร้อมใช้ 370×320','canvas'); self.output_view.addItem('ตัดตามรูป','cut')
+        self.output_view=FocusCombo(); self.output_view.addItem('พร้อมใช้ 370×320','canvas'); self.output_view.addItem('ตัดตามรูป','cut')
         self.output_view.currentIndexChanged.connect(lambda _:self.show_results())
         self.card_size=QSpinBox(); self.card_size.setRange(180,440); self.card_size.setValue(240); self.card_size.setSuffix(' px')
         self.card_size.valueChanged.connect(self.layout_cards)
@@ -537,7 +541,13 @@ class BatchWindow(QMainWindow):
         self.default_form.openRouterRequested.connect(self.open_openrouter_settings)
         self.default_form.styleChosen.connect(self.default_style); dl.addWidget(self.default_form)
         self.workers=QSpinBox(); self.workers.setRange(1,32); self.workers.setValue(self.project.workers); self.workers.valueChanged.connect(self.workers_change)
-        dl.addWidget(QLabel('จำนวนชีตที่ทำพร้อมกัน')); dl.addWidget(self.workers); dl.addStretch()
+        dl.addWidget(QLabel('จำนวนชีตที่ทำพร้อมกัน')); dl.addWidget(self.workers)
+        self.expected_default=FocusSpin(); self.expected_default.setRange(0,999)
+        self.expected_default.setValue(int(self.settings.value('expected_count',8)))
+        self.expected_default.setAccessibleName('จำนวนดวงต่อชีต')
+        self.expected_default.setToolTip('ใช้กับชีตที่เพิ่มใหม่ ถ้าตรวจพบไม่ตรง โปรแกรมจะหยุดชีตนั้นไว้ให้ตรวจ · 0 = ไม่ตรวจจำนวน')
+        self.expected_default.valueChanged.connect(lambda value:self.settings.setValue('expected_count',value))
+        dl.addWidget(QLabel('จำนวนดวงต่อชีต (ใช้กับชีตที่เพิ่มใหม่ · 0 = ไม่ตรวจ)')); dl.addWidget(self.expected_default); dl.addStretch()
         defaults_scroll=QScrollArea(); defaults_scroll.setWidgetResizable(True); defaults_scroll.setWidget(default_panel)
         self.inspector.addTab(defaults_scroll,'ค่าตั้งต้น')
         self.splitter.setSizes([260,780,400]); self.splitter.setChildrenCollapsible(False)
@@ -554,9 +564,9 @@ class BatchWindow(QMainWindow):
         # Not restarted while it runs, so steady editing cannot postpone the copy.
         if self.recovery and not self.recovery_timer.isActive(): self.recovery_timer.start()
 
-    def enable_recovery(self,root):
+    def enable_recovery(self,root,old_roots=()):
         from .recovery import RecoveryStore
-        self.recovery=RecoveryStore(root)
+        self.recovery=RecoveryStore(root,old_roots)
 
     def write_recovery(self):
         if not self.recovery or not self.dirty: return
@@ -642,7 +652,6 @@ class BatchWindow(QMainWindow):
         AboutDialog(self).exec()
 
     def open_user_document(self,name):
-        from .paths import PathManager
         path=PathManager.user_document(name)
         if not path.is_file():
             QMessageBox.warning(self,'ไม่พบคู่มือ','ไม่พบเอกสาร กรุณาแตก ZIP ทั้งหมดแล้วเปิดโปรแกรมใหม่'); return
@@ -693,7 +702,10 @@ class BatchWindow(QMainWindow):
 
     def import_paths(self,paths):
         before=len(self.project.jobs)
-        self.perform(lambda:self.project.add_files(paths)); self.refresh_tree()
+        self.perform(lambda:self.project.add_files(paths))
+        for job in self.project.jobs[before:]:
+            if not job.expected_count: job.expected_count=self.expected_default.value()
+        self.refresh_tree()
         added=len(self.project.jobs)-before
         self.statusBar().showMessage(f'เพิ่ม {added} ชีตแล้ว · เลือกชีตแล้วกด ตรวจชีต / จำนวนที่คาดไว้ หรือกดประมวลผล'
                                      if added else 'ไม่ได้เพิ่มชีตใหม่ (อาจมีในโปรเจกต์แล้ว)')
@@ -770,14 +782,23 @@ class BatchWindow(QMainWindow):
     def workers_change(self,value): self.project.workers=value; self.mark_dirty()
 
     def reset_target(self):
-        if self.current_id:
-            self.project.reset(self.current_id,self.frame.value() or None); self.mark_dirty(); self.refresh_properties(); self.refresh_tree(); self.update_result_note()
+        if not self.current_id: return
+        job=self.project.job(self.current_id); frame=self.frame.value()
+        values=job.frames.get(str(frame),{}) if frame else job.overrides
+        if values:
+            target=f'ดวงที่ {frame}' if frame else 'ชีตนี้'
+            if QMessageBox.question(self,'กลับไปใช้ค่าตั้งต้น',
+                    f'ล้างค่าที่ตั้งเฉพาะของ{target} {len(values)} รายการ รวมจุดพื้นหลัง จุดป้องกัน และกฎสี ถ้ามี\nย้อนกลับไม่ได้ ต้องการล้างหรือไม่?')!=QMessageBox.Yes: return
+        self.project.reset(self.current_id,frame or None); self.mark_dirty(); self.refresh_properties(); self.refresh_tree(); self.update_result_note()
 
     def apply_selected(self):
         values=self.item_form.values()
         if self.frame.value():
             from .batch_project import SHEET_SCOPED_CONFIG_FIELDS
             values={key:value for key,value in values.items() if key not in SHEET_SCOPED_CONFIG_FIELDS}
+        others=[i for i in self.selected_ids() if i!=self.current_id]
+        if others and QMessageBox.question(self,'คัดลอกค่าไปยังชีตที่เลือก',
+                f'ใช้ค่าที่แสดงอยู่กับอีก {len(others)} ชีตที่เลือก ค่าเดิมของชีตเหล่านั้นจะถูกแทนที่ ต้องการคัดลอกหรือไม่?')!=QMessageBox.Yes: return
         self.perform(lambda:self.project.update(self.selected_ids(),values))
         self.refresh_properties(); self.refresh_tree(); self.update_result_note()
 
@@ -955,9 +976,9 @@ class BatchWindow(QMainWindow):
 
     def change_output_root(self):
         output=QFileDialog.getExistingDirectory(self,'เลือกโฟลเดอร์ผลลัพธ์ (นอกโฟลเดอร์ต้นฉบับ)',
-                                                self.output_root or self.settings.value('output_root',''))
+                                                self.output_root or PathManager.from_portable(self.settings.value('output_root','')))
         if not output: return None
-        self.output_root=output; self.settings.setValue('output_root',output)
+        self.output_root=output; self.settings.setValue('output_root',PathManager.to_portable(output))
         self.output_button.setToolTip('โฟลเดอร์ผลลัพธ์: '+output+' · คลิกเพื่อเลือกโฟลเดอร์อื่น')
         self.statusBar().showMessage('โฟลเดอร์ผลลัพธ์: '+output)
         return output

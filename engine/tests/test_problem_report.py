@@ -1,6 +1,7 @@
 """Unexpected errors reach the screen and the log; reports hide private details."""
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -18,10 +19,15 @@ from line_sticker_pipeline.problem_report import ErrorReporter, ProblemDialog, l
 def app(): return QApplication.instance() or QApplication([])
 
 
-def run_loop(milliseconds=150):
+def run_loop(ready=lambda:False,milliseconds=150,limit=15000):
     # A real dialog loop, as in the program. QTest.qWait re-raises slot errors
     # in the test instead of passing them to sys.excepthook.
-    loop=QDialog(); QTimer.singleShot(milliseconds,loop.accept); QDIALOG_EXEC(loop)
+    # Runs until ready, or up to the limit on a busy PC, then a little longer
+    # so that an unwanted second dialog would also be seen.
+    loop=QDialog(); timer=QTimer(loop); timer.setInterval(10); deadline=time.monotonic()+limit/1000
+    def check():
+        if ready() or time.monotonic()>deadline: timer.stop(); QTimer.singleShot(milliseconds,loop.accept)
+    timer.timeout.connect(check); timer.start(); QDIALOG_EXEC(loop)
 
 
 QDIALOG_EXEC=QDialog.exec
@@ -36,9 +42,10 @@ def reporter(app,tmp_path,monkeypatch):
 
 
 def test_error_in_a_button_action_is_logged_and_shown_once(reporter):
-    def broken(): raise KeyError('missing-part')
+    calls=[]
+    def broken(): calls.append(1); raise KeyError('missing-part')
     for _ in range(8): QTimer.singleShot(0,broken)
-    run_loop()
+    run_loop(lambda:len(calls)==8 and reporter.shown)
     assert len(reporter.shown)==1
     title,text,_=reporter.shown[0]
     assert 'ไม่คาดคิด' in title and "KeyError: 'missing-part'" in text
@@ -49,7 +56,7 @@ def test_error_in_a_button_action_is_logged_and_shown_once(reporter):
 def test_error_in_a_worker_thread_is_shown_from_the_main_thread(reporter):
     class Worker(QThread):
         def run(self): raise RuntimeError('worker broke')
-    worker=Worker(); worker.start(); assert worker.wait(3000); run_loop()
+    worker=Worker(); worker.start(); assert worker.wait(15000); run_loop(lambda:reporter.shown)
     assert len(reporter.shown)==1 and 'worker broke' in reporter.shown[0][1] and reporter.shown[0][2]
 
 

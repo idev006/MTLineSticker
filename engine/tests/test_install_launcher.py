@@ -69,7 +69,7 @@ def test_launcher_is_utf8_with_bom():
 def test_missing_py_stops_with_thai_instructions_and_a_log(tmp_path):
     root = project(tmp_path / 'My Drive')                          # also a sync folder
     code, out = run(root, 'Setup', env_with([]))
-    assert code == 1
+    assert code == 3
     assert 'ไม่พบคำสั่ง py' in out and 'py -0' in out and 'ซิงก์' in out
     logs = list((root / 'logs').glob('install-*.log'))
     assert len(logs) == 1 and str(logs[0].name) in out
@@ -95,7 +95,7 @@ def test_no_suitable_runtime_lists_what_was_found(tmp_path):
     root = project(tmp_path)
     bin_dir = fake_py(tmp_path, ' -V:3.10          C:\\Missing\\python.exe\n')
     code, out = run(root, 'Setup', env_with([bin_dir]))
-    assert code == 1 and 'ไม่พบ Python ที่ใช้ได้' in out and '(ไม่พบ)' in out
+    assert code == 3 and 'ไม่พบ Python ที่ใช้ได้' in out and '(ไม่พบ)' in out
     assert 'py install 3.14' in out                                # Install Manager without a runtime
     assert not (root / '.venv').exists()
 
@@ -127,7 +127,7 @@ def test_broken_venv_is_kept_and_rebuilt_and_start_detects_changes(tmp_path):
     backups = list(root.glob('.venv-broken-*'))
     assert len(backups) == 1 and (backups[0] / 'keep.txt').read_text(encoding='utf-8') == 'user data'
     assert (root / '.venv' / 'Scripts' / 'python.exe').is_file()   # rebuilt from the py runtime
-    assert code == 1 and 'ติดตั้งแพ็กเกจไม่สำเร็จ' in out and 'บันทึกการติดตั้ง' in out
+    assert code == 3 and 'ติดตั้งแพ็กเกจไม่สำเร็จ' in out and 'บันทึกการติดตั้ง' in out
     assert not (root / '.venv' / 'mt-install.json').exists()       # marker only after a full pass
     env = env_with([bin_dir])
     state = lambda: dot_source(root, "Test-InstallCurrent", env)
@@ -139,7 +139,7 @@ def test_broken_venv_is_kept_and_rebuilt_and_start_detects_changes(tmp_path):
     pyproject.write_text(pyproject.read_text(encoding='utf-8') + '# changed\n', encoding='utf-8')
     assert 'อัปเดต' in state()
     code, out = run(root, 'Desktop', env)                          # Start.bat asks for Install.bat
-    assert code == 1 and 'Install.bat' in out
+    assert code == 3 and 'Install.bat' in out
 
 
 def test_setup_from_start_says_the_program_opens_next():
@@ -154,3 +154,29 @@ def test_pip_failure_causes_are_explained(tmp_path):
     out = dot_source(root, "Get-PipCause 'OSError: [Errno 28] No space left on device'; "
                            "Get-PipCause 'NewConnectionError: Failed to establish a new connection'", env_with([]))
     assert 'ดิสก์เต็ม' in out and 'อินเทอร์เน็ต' in out
+
+
+def test_program_starts_with_the_code_next_to_the_launcher():
+    """A copied folder must not run the folder its .venv was installed from."""
+    text = (Path(__file__).resolve().parents[1] / 'tools' / 'studio_launcher.ps1').read_text(encoding='utf-8-sig')
+    assert "$env:PYTHONPATH = Join-Path $ProjectRoot 'engine/src'" in text
+    desktop = text[text.index("'Desktop' {"):text.index("'Test' {")]
+    assert desktop.index('Invoke-Setup') < desktop.index('Use-OwnCode') < desktop.index('Start-DesktopWindow')
+
+
+def test_untested_python_is_not_chosen_and_build_tools_are_pinned(tmp_path):
+    root = project(tmp_path)
+    text = LAUNCHER.read_text(encoding='utf-8-sig')
+    out = dot_source(root, "$r = @([pscustomobject]@{Path='a';Major=3;Minor=15;Micro=0;Bits=64;Text='3.15'}, "
+                           "[pscustomobject]@{Path='b';Major=3;Minor=13;Micro=2;Bits=64;Text='3.13'}); "
+                           "(Select-Runtime $r).Path", env_with([]))
+    assert out.strip().splitlines()[-1] == 'b'
+    assert "Remove-Item -LiteralPath $Marker" in text and '--build-constraint' in text
+    pins = (ROOT / 'engine' / 'build-constraints-windows.txt').read_text(encoding='utf-8')
+    assert 'setuptools==' in pins
+
+
+def test_batch_files_pause_only_when_the_script_could_not_run(tmp_path):
+    for name in ('Start.bat', 'Install.bat'):
+        text = (ROOT / name).read_text(encoding='ascii')
+        assert 'if not "%code%"=="0" if not "%code%"=="3"' in text and 'exit /b %code%' in text

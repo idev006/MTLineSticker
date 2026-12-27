@@ -10,11 +10,15 @@ import cv2
 import numpy as np
 import hashlib
 
+NEAR_BACKGROUND = 72      # colour distance from the sheet that counts as background
+
 
 def analysis_status(report: dict, expected_count: int = 0) -> str:
     """Apply the unframed confidence/count gate without changing candidates."""
     if report.get('uniformity',0) < .72:
         return 'uncertain_background'
+    if report.get('light_background'):
+        return 'light_background'
     count=report.get('region_count',0)
     if (not count or report.get('overlap',False) or
             (expected_count and count!=expected_count) or
@@ -27,6 +31,8 @@ def analysis_reason(report: dict, expected_count: int = 0) -> str:
     """Explain which local condition blocks an unframed export."""
     if report.get('uniformity', 0) < .72:
         return f"Sheet border is not sufficiently uniform ({report.get('uniformity', 0):.2f}; minimum 0.72)"
+    if report.get('light_background'):
+        return 'Sheet background is too close to white; white die-cut borders would be removed'
     count = report.get('region_count', 0)
     if not count:
         return 'No sticker regions detected'
@@ -353,10 +359,18 @@ def detect_unframed_regions(image, expected_count: int = 0, protect=(), pocket_c
                   'region_count': 0, 'expected_count': int(expected_count)}
         report['reason'] = analysis_reason(report, expected_count)
         return [], [], report
+    if float(np.max(255 - bg)) <= NEAR_BACKGROUND:
+        # White is then 'near background': the die-cut border and white details
+        # would be cut away. Fail closed rather than return a plausible result.
+        report = {'mode': 'unframed', 'status': 'light_background', 'light_background': True,
+                  'uniformity': uniformity, 'background_rgb': bg.astype(int).tolist(),
+                  'region_count': 0, 'expected_count': int(expected_count)}
+        report['reason'] = analysis_reason(report, expected_count)
+        return [], [], report
     delta = np.max(np.abs(rgb - bg), axis=2)
     # Remove near-background pixels only when connected to the sheet boundary;
     # similarly-colored artwork enclosed by a white die-cut stays foreground.
-    near_bg = (delta <= 72).astype(np.uint8)
+    near_bg = (delta <= NEAR_BACKGROUND).astype(np.uint8)
     if image.shape[2] == 4:
         near_bg &= (image[..., 3] > 16).astype(np.uint8)
     # Seal one-pixel breaks in high-confidence foreground/white die-cut edges

@@ -11,15 +11,21 @@
 # This file must stay UTF-8 with BOM: Windows PowerShell 5.1 reads Thai text only then.
 $ErrorActionPreference = 'Stop'
 $env:PYTHONUTF8 = '1'
+# Python settings of other software on this PC must not reach our Python.
+foreach ($name in 'PYTHONHOME', 'PYTHONPATH', 'PYTHONSTARTUP') { Remove-Item -Path "Env:$name" -ErrorAction SilentlyContinue }
+$env:PYTHONNOUSERSITE = '1'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 $ProjectRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $Venv = Join-Path $ProjectRoot '.venv'
 $Python = Join-Path $Venv 'Scripts/python.exe'
 $Marker = Join-Path $Venv 'mt-install.json'
 $Constraints = Join-Path $ProjectRoot 'engine/constraints-windows.txt'
+$BuildConstraints = Join-Path $ProjectRoot 'engine/build-constraints-windows.txt'
 $Pyproject = Join-Path $ProjectRoot 'engine/pyproject.toml'
 $MinMinor = 12          # pinned numpy has no Python 3.11 wheels
 $PreferredMinor = 14
+$MaxMinor = 14          # newest Python the pinned packages were tested with
+$HandledExit = 3        # the script showed its own message and waited; Start.bat must not pause again
 $Steps = 5
 $script:LogPath = $null
 Set-Location -LiteralPath $ProjectRoot
@@ -105,7 +111,7 @@ function Get-PyRuntimes([string]$Py) {
 }
 
 function Select-Runtime($Runtimes) {
-    $ok = @($Runtimes | Where-Object { $_.Bits -eq 64 -and $_.Major -eq 3 -and $_.Minor -ge $MinMinor })
+    $ok = @($Runtimes | Where-Object { $_.Bits -eq 64 -and $_.Major -eq 3 -and $_.Minor -ge $MinMinor -and $_.Minor -le $MaxMinor })
     $preferred = @($ok | Where-Object { $_.Minor -eq $PreferredMinor } | Sort-Object Micro -Descending)
     if ($preferred) { return $preferred[0] }
     return @($ok | Sort-Object Minor, Micro -Descending)[0]
@@ -115,12 +121,12 @@ function Get-VenvState {
     if (-not (Test-Path -LiteralPath $Venv)) { return 'missing' }
     if (-not (Test-Path -LiteralPath $Python)) { return 'broken' }
     $probe = Test-Probe $Python
-    if (-not $probe -or $probe.Bits -ne 64 -or $probe.Minor -lt $MinMinor) { return 'broken' }
+    if (-not $probe -or $probe.Bits -ne 64 -or $probe.Minor -lt $MinMinor -or $probe.Minor -gt $MaxMinor) { return 'broken' }
     return 'ok'
 }
 
 function Get-InstallFingerprint {
-    $c = if (Test-Path -LiteralPath $Constraints) { (Get-FileHash -LiteralPath $Constraints).Hash } else { '' }
+    $c = (@($Constraints, $BuildConstraints) | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { (Get-FileHash -LiteralPath $_).Hash }) -join ','
     return [pscustomobject]@{ pyproject = (Get-FileHash -LiteralPath $Pyproject).Hash; constraints = $c }
 }
 
@@ -190,7 +196,7 @@ function Invoke-Setup {
         $runtime = Select-Runtime $result.Runtimes
         if (-not $runtime) {
             $seen = if ($result.Runtimes) { ($result.Runtimes | ForEach-Object { '  ' + $_.Text + '  ' + $_.Path }) -join "`n" } else { '  (ไม่พบ)' }
-            Stop-Studio ("ไม่พบ Python ที่ใช้ได้ ต้องเป็นแบบ 64 บิต รุ่น 3.$MinMinor ขึ้นไป (แนะนำ 3.$PreferredMinor)`n" +
+            Stop-Studio ("ไม่พบ Python ที่ใช้ได้ ต้องเป็นแบบ 64 บิต รุ่น 3.$MinMinor ถึง 3.$MaxMinor (แนะนำ 3.$PreferredMinor)`n" +
                 "Python ที่พบในเครื่อง:`n$seen`n" +
                 "วิธีแก้:`n" +
                 "- ถ้าเครื่องมี Python Install Manager: เปิด PowerShell แล้วพิมพ์ py install 3.$PreferredMinor`n" +
@@ -219,7 +225,16 @@ function Invoke-Setup {
     }
 
     Write-Step 4 'ติดตั้งแพ็กเกจ (ครั้งแรกใช้เวลาหลายนาที ต้องต่ออินเทอร์เน็ต)'
+    # A failed install below must not leave the old "installed" mark behind.
+    Remove-Item -LiteralPath $Marker -ErrorAction SilentlyContinue
     $pipArgs = @('-m', 'pip', 'install', '--disable-pip-version-check', '-e', './engine[desktop]')
+    if (-not $Upgrade -and (Test-Path -LiteralPath $BuildConstraints)) {
+        # Tools that build this program (setuptools) are pinned too. Older pip
+        # has no --build-constraint, but then PIP_CONSTRAINT reaches the build.
+        $help = (& $Python -m pip install --help 2>$null) -join "`n"
+        if ($help -match '--build-constraint') { $pipArgs += @('--build-constraint', $BuildConstraints) }
+        else { $env:PIP_CONSTRAINT = $BuildConstraints }
+    }
     if ($Upgrade) {
         $pipArgs += '--upgrade'
         Write-Host 'โหมด -Upgrade: ใช้แพ็กเกจรุ่นใหม่ล่าสุด ไม่ใช้รุ่นที่ล็อกไว้ (สำหรับทดสอบเท่านั้น)' -ForegroundColor Yellow
@@ -227,6 +242,7 @@ function Invoke-Setup {
         $pipArgs += @('-c', $Constraints)
     }
     $r = Invoke-Native $Python $pipArgs
+    Remove-Item -Path Env:PIP_CONSTRAINT -ErrorAction SilentlyContinue
     if ($r.Code -ne 0) { Stop-Studio ('ติดตั้งแพ็กเกจไม่สำเร็จ: ' + (Get-PipCause $r.Text) + "`nแก้แล้วดับเบิลคลิก Install.bat อีกครั้ง ข้อมูลเดิมไม่หาย") }
 
     Write-Step 5 'ตรวจการติดตั้ง'
@@ -244,6 +260,12 @@ function Invoke-Setup {
     $done = if ($FromStart) { 'ติดตั้งเสร็จ กำลังเปิดโปรแกรมต่อ' } else { 'ติดตั้งเสร็จ เปิดโปรแกรมด้วย Start.bat' }
     Write-Host "`n$done" -ForegroundColor Green
     if ($script:LogPath) { Write-Host "บันทึกการติดตั้ง: $script:LogPath" }
+}
+
+function Use-OwnCode {
+    # .venv remembers the folder it was installed from. After the program folder
+    # is moved or copied, the code next to this script must run, not that one.
+    $env:PYTHONPATH = Join-Path $ProjectRoot 'engine/src'
 }
 
 function Invoke-StudioPython {
@@ -287,6 +309,7 @@ function Invoke-StudioAction {
     switch ($Selected) {
         'Setup' { Invoke-Setup }
         'Check' {
+            Use-OwnCode
             Write-Host ('คำสั่ง py: ' + ((Find-PyCommand) -join ', '))
             Write-Host ('สถานะการติดตั้ง: ' + (Test-InstallCurrent))
             Invoke-StudioPython -PythonArgs @('-c', "import sys, cv2, PIL, numpy, PySide6; import line_sticker_pipeline.config; print(sys.executable); print('Environment OK')")
@@ -301,6 +324,7 @@ function Invoke-StudioAction {
                 try { Stop-Transcript | Out-Null } catch {}
                 $script:LogPath = $null
             }
+            Use-OwnCode
             Write-Host 'กำลังเปิด MT LINE Sticker Studio…'
             if ($SmokeTest) {                     # checks print to this console
                 Invoke-StudioPython -PythonArgs @('-m', 'line_sticker_pipeline.ui', '--smoke-test')
@@ -315,6 +339,7 @@ function Invoke-StudioAction {
             Invoke-StudioPython -PythonArgs @('-m', 'pytest', '-c', 'engine/pyproject.toml', 'engine/tests', '-q')
         }
         'Process' {
+            Use-OwnCode
             $sample = Join-Path $ProjectRoot 'input'
             $inputFolder = Read-PathValue 'Input sheet folder' $sample
             $runName = 'run-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + ([guid]::NewGuid().ToString('N').Substring(0, 6))
@@ -375,7 +400,7 @@ try {
         Write-Host ('เกิดข้อผิดพลาด: ' + $_.Exception.Message) -ForegroundColor Red
         if ($script:LogPath) { Write-Host "บันทึกการติดตั้ง: $script:LogPath" }
     }
-    $resultCode = 1
+    $resultCode = $HandledExit
 } finally {
     if ($script:LogPath) { try { Stop-Transcript | Out-Null } catch {} }
     if (-not $NoPause -and $Action -ne 'Menu' -and ($Action -ne 'Desktop' -or $resultCode -ne 0)) { [void](Read-Host 'กด Enter เพื่อปิดหน้าต่างนี้') }

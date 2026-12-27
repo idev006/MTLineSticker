@@ -1,7 +1,7 @@
 """Optional, headless canvas preparation of already processed PNGs."""
 from dataclasses import asdict,dataclass
 from pathlib import Path
-import json,re,uuid
+import json,re
 import numpy as np
 from PIL import Image
 from .engine import resize_rgba_premultiplied,sha256_file
@@ -102,7 +102,7 @@ def export_canvases(sources,destination,config):
     config.validate()
     paths=[PathManager.resolve(p) for p in sources]
     if not paths: raise ValueError('No processed stickers selected')
-    root=PathManager.resolve(destination)/('canvas-'+uuid.uuid4().hex)
+    root=PathManager.dated_folder(PathManager.resolve(destination),'canvas')
     root.mkdir(parents=True,exist_ok=False)
     records=[]
     kind,validator=line_validator(config)

@@ -92,16 +92,25 @@ class BatchProject:
     def add_folder(self, folder):
         self.add_files([row['path'] for row in scan_folder(folder,recursive=True)])
 
+    def _keys(self, job):
+        """What the current results were made with; unchanged keys keep a sheet's status."""
+        return [self.render_key(job,frame) for frame in range(1,len(job.outputs)+1)]
+
+    @staticmethod
+    def _mark_changed(job, before, after):
+        if not job.outputs: job.status='READY'
+        elif before!=after: job.status='STALE'
+
     def update(self, ids, values, frame=None):
         if frame is not None and SHEET_SCOPED_CONFIG_FIELDS.intersection(values):
             raise ValueError('Analysis mode and AI mode apply to a whole sheet, not an individual sticker')
         trial=deepcopy(self)
         for job_id in ids:
-            job=trial.job(job_id)
+            job=trial.job(job_id); before=trial._keys(job)
             target=job.overrides if frame is None else job.frames.setdefault(str(frame),{})
             target.update(deepcopy(values))
             trial.effective(job,frame)
-            job.status='STALE' if job.outputs else 'READY'
+            trial._mark_changed(job,before,trial._keys(job))
             job.error=''
         self.jobs=trial.jobs
 
@@ -115,9 +124,10 @@ class BatchProject:
         trial=deepcopy(self)
         trial.defaults=EngineConfig(**(asdict(trial.defaults)|values))
         trial.validate()
+        before=[self._keys(job) for job in self.jobs]
         self.defaults=trial.defaults
-        for job in self.jobs:
-            job.status='STALE' if job.outputs else 'READY'
+        for job,keys in zip(self.jobs,before):
+            self._mark_changed(job,keys,self._keys(job))
 
     def apply_outcomes(self, outcomes):
         for job_id, result in outcomes.items():
@@ -301,8 +311,16 @@ class BatchProject:
             if temp: temp.unlink(missing_ok=True)
 
     @classmethod
-    def load(cls,path):
+    def load(cls,path,saved_in=None):
+        """saved_in: the folder the file was written in. Files that did not move
+        with the project file are found from there."""
         path=PathManager.resolve(path)
+        def locate(name):
+            found=(path.parent/name).resolve()
+            if saved_in and not found.exists():
+                before=(Path(saved_in)/name).resolve()
+                if before.exists(): return str(before)
+            return str(found)
         try:
             payload=json.loads(path.read_text(encoding='utf-8'))
             if set(payload) != {'schema_version','project'}: raise ValueError('Invalid project fields')
@@ -326,12 +344,12 @@ class BatchProject:
                         for key in removed: frame_values.pop(key,None)
                         if removed:
                             job.warnings.append(f'Sticker {frame_key}: migrated sheet-only settings {", ".join(sorted(removed))}; set these on the whole sheet.')
-                job.source=str((path.parent/job.source).resolve())
-                job.outputs=[str((path.parent/p).resolve()) for p in job.outputs]
-                job.cut_outputs=[str((path.parent/p).resolve()) if p else '' for p in job.cut_outputs]
+                job.source=locate(job.source)
+                job.outputs=[locate(p) for p in job.outputs]
+                job.cut_outputs=[locate(p) if p else '' for p in job.cut_outputs]
                 for record in job.history:
                     for key in ('output','cut_output'):
-                        if record[key]: record[key]=str((path.parent/record[key]).resolve())
+                        if record[key]: record[key]=locate(record[key])
                 if job.status in ('RUNNING','QUEUED'): job.status='INTERRUPTED'
             project=cls(EngineConfig(**migrated_defaults),data['workers'],jobs)
             project.validate()

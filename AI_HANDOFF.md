@@ -11,7 +11,7 @@
 1. Read this file, the [README](README.md), the [Thai user manual](docs/user/USER_MANUAL_TH.md) (start at "เริ่มใช้งานเร็ว" and "ข้อจำกัดที่รู้แล้ว"), and the most recent entries of the [QA report](docs/project/STUDIO_QA_REPORT.md).
 2. Run `git status --short --branch` and `git log -1 --oneline` before editing. Preserve unrelated changes and user artwork.
 3. Use the repository-root `.venv`. On Windows, `Install.bat` sets up the application and `Start.bat` opens the Desktop. The owner runs the program through `Start.bat` and does not want an installer built unless asked.
-   - Setup (`engine/tools/studio_launcher.ps1`, [design](docs/architecture/INSTALL_WORKFLOW_DESIGN.md)) never installs Python. It needs the `py` command with a 64-bit Python 3.12+ and installs the versions pinned in `engine/constraints-windows.txt`.
+   - Setup (`engine/tools/studio_launcher.ps1`, [design](docs/architecture/INSTALL_WORKFLOW_DESIGN.md)) never installs Python. It needs the `py` command with a 64-bit Python 3.12–3.14 (`$MaxMinor`) and installs the versions pinned in `engine/constraints-windows.txt`; setuptools is pinned in `engine/build-constraints-windows.txt`. A handled failure exits 3; Start.bat/Install.bat pause on any other non-zero code, which means the script could not run.
    - It writes `.venv/mt-install.json`. `Start.bat` re-runs setup when `pyproject.toml` or the constraints change.
    - Keep the launcher UTF-8 **with BOM** (Windows PowerShell 5.1 Thai). Ask for `py` programs only: this PC has a stray extensionless `C:\Windows\System32\py`.
    - When adding or upgrading a dependency, update the constraints file. Test it with `Install.bat -Upgrade`, the suite and e2e.
@@ -28,7 +28,7 @@
 | Thai wording: status/tool names, Qt built-in button texts, `thai_message()` display translation of Engine messages, `wrapped_label` | `thai_ui.py` |
 | Inspect dialog (counts, Unframed masks, switch-to-Unframed button) and scoped frame-colour deletion | `workflow_ui.py`, `sheet_preflight.py` (`unframed_suggestion`) |
 | Image editor UI and session (selection, brushes, Pen path, texture pick, restore-from-source via `underlay/NN.png`, revisions) | `mask_editor_ui.py`, `mask_editor.py`, `paint.py` |
-| Recovery copies of unsaved projects: one locked folder per window in `%APPDATA%\MTLineSticker\recovery`, written 2 s after `mark_dirty()`, offered at start | `recovery.py`; used by `BatchWindow.enable_recovery()` / `offer_recovery()`, called only from `ui.main` |
+| Recovery copies of unsaved projects: one locked folder per window in `settings/recovery` (copies left in `%APPDATA%\MTLineSticker\recovery` by earlier versions are still offered), written 2 s after `mark_dirty()`, offered at start | `recovery.py`; used by `BatchWindow.enable_recovery()` / `offer_recovery()`, called only from `ui.main` |
 | Uncaught errors: `sys.excepthook` + `threading.excepthook` → `logs/errors.log` + one Thai dialog per distinct error; problem report text; `faulthandler` → `logs/crash.log` | `problem_report.py` |
 | About dialog (modal): developer, version from pyproject, release time = `release.RELEASED` (kept out of pyproject so it does not change the install fingerprint; set it before each shared ZIP), button opens `docs/user/USER_MANUAL_TH.md` in Notepad | `about_ui.py` |
 | Preview / compare dialogs, background picker, sticker viewer, canvas export (LINE kinds sticker / main / tab, `line_validator`) | `sticker_task_ui.py`, `guidance_ui.py`, `inspection_ui.py`, `canvas_ui.py`, `canvas.py` |
@@ -41,7 +41,7 @@
 | F1 manual HTML generated from Markdown | `user_docs.py` (`python -m line_sticker_pipeline.user_docs`; a test fails on drift) |
 | Optional OpenRouter advisory; key and model storage (`.env` in the program folder, then `openrouter.toml` of earlier versions; never the Windows variable `OPENROUTER_API_KEY`); IPv4-first connection | `openrouter_client.py` |
 | OpenRouter settings window (key, live model list, connection test) | `openrouter_ui.py`, opened by `BatchWindow.open_openrouter_settings()`; `openrouter_ready()` gates AI runs |
-| Saved-project CLI, source installer | `batch_cli.py`, `tools/build_source_installer.py` |
+| Saved-project CLI | `batch_cli.py` |
 
 Batch processing copies a project snapshot into a Qt worker and dispatches enabled sheets to spawned worker processes. The Engine owns segmentation and pixel decisions; OpenRouter advice never edits masks or pixels. The UI must not bypass the local count, overlap, source-hash or Inspect-to-Run gates.
 
@@ -58,7 +58,9 @@ Batch processing copies a project snapshot into a Qt worker and dispatches enabl
 - **`project.update()` replaces job objects.** Re-fetch with `project.job(id)` after updating; stale references read old values.
 - **Scripts that start batch processing need an `if __name__ == '__main__':` guard.** Spawned workers re-import the main script; without the guard the script runs again inside every worker.
 - **Start.bat opens the program with `.venv\Scripts\pythonw.exe`** (`Start-DesktopWindow`), so the console closes and cannot take the program down. stderr goes to `logs/desktop-*.log` (last 5); a crash within 3 s is shown in the console. `-SmokeTest` still runs `python.exe` in the foreground.
-- **Unsaved work:** every change to the project must call `mark_dirty()`; that is what starts the recovery copy. Windows made by tests or tools have no recovery, so they never write to the user's `%APPDATA%`.
+- **Unsaved work:** every change to the project must call `mark_dirty()`; that is what starts the recovery copy. Windows made by tests or tools have no recovery, so they never write to the user's `settings/`. Window settings go through `app_settings.open_settings()` (`settings/settings.ini`); registry values of earlier versions are copied once and never changed.
+- **No silent loss:** combo boxes in the main window are `FocusCombo` (wheel only when focused). `set_defaults`/`update` mark a sheet STALE only when its render keys change. New sheets get `expected_count` from the `expected_count` setting (default 8). Unframed sheets whose colour is within `NEAR_BACKGROUND` of white stop with status `light_background`.
+- **Portable folder:** everything except `.venv` must keep working after the program folder is moved or copied. Store paths with `PathManager.to_portable()` / `from_portable()`. The launcher sets `PYTHONPATH` to its own `engine/src` (`Use-OwnCode`), because `.venv` remembers the folder it was installed from.
 - **Dialogs with long lists:** call `deleteLater()` after `exec()`. A closed OpenRouter dialog kept until exit made Python crash at shutdown in about 40% of runs.
 - **Testing slot errors:** use a real `exec()` loop. `QTest.qWait` re-raises slot exceptions in the test instead of passing them to `sys.excepthook`.
 - **OS light/dark theme:** Qt's default `windows11` style follows the Windows setting, including live switches. Never call `setStyle`, `setPalette` or `setColorScheme` on the app (`test_os_theme.py` checks). Panels drawn by hand use the widget palette (see `ProofCanvas.THEME`); user-chosen proof backgrounds stay fixed.
@@ -91,7 +93,7 @@ Batch processing copies a project snapshot into a Qt worker and dispatches enabl
 
 | Gate | Status | Evidence / limit |
 |---|---|---|
-| Engine test suite | **PASS** | `506 passed, 10 skipped` from `.venv\Scripts\python.exe -m pytest engine/tests -q`. The skips need private fixtures or a live OpenRouter call; they are not claimed as verified. |
+| Engine test suite | **PASS** | `523 passed, 10 skipped` plus one timing-dependent launcher test (see QA report 2026-12-27) from `.venv\Scripts\python.exe -m pytest engine/tests -q`. The skips need private fixtures or a live OpenRouter call; they are not claimed as verified. |
 | Every Desktop function, real sets | **PASS 26/26** | `engine\tools\desktop_e2e.py` on คุณย่าของเรา No.1 and No.2. It covers: import, Inspect / Unframed switch, run, cancel / resume / retry, preview, reprocess, editor, history, presets, background picker, scoped cleanup, save / open, blocked and full export (40 + 40), canvas export, help, about, and the close prompt. |
 | Image editor tools | **PASS** | Every tool driven with real mouse events offscreen; manual pocket removal also done in the visible app on No.2. |
 | Thai interface on screen | **PASS (rendered + live app)** | Real Windows renders in `output/ui-audit-20261130/thai-ui/`; the owner's app shows Thai menus, dialogs and Qt buttons. |
@@ -124,8 +126,8 @@ Useful commands, from the repository root:
 
 ## Workspace and safety boundaries
 
-- `preset.json` and `sets/SET-001-EVERYDAY-ADMIN/New folder/` are the owner's untracked files; never stage or modify them. `output/`, `results/`, `sets/*/out/`, `.env` and `openrouter.toml` are ignored local data.
-- Real sets live on Google Drive (`G:\My Drive\tee\MT-LINESTICKERS\…`). Copy them into `output/` before testing; never write into the owner's folders. The owner's chosen output root is in the registry (`HKCU\Software\MTDEV\BatchWorkspace`) and tests must not change it.
+- `preset.json` and `sets/SET-001-EVERYDAY-ADMIN/New folder/` are the owner's untracked files; never stage or modify them. `output/`, `results/`, `sets/*/out/`, `settings/`, `.env` and `openrouter.toml` are ignored local data.
+- Real sets live on Google Drive (`G:\My Drive\tee\MT-LINESTICKERS\…`). Copy them into `output/` before testing; never write into the owner's folders. The owner's chosen output root is in `settings/settings.ini` (before 2026-12-17: `HKCU\Software\MTDEV\BatchWorkspace`) and tests must not change either.
 - Keep source sheets immutable and preserve earlier output revisions. Stage explicit paths only; never commit keys, user images or result folders.
 - AI mode: `off` must not make a provider request; keep per-run consent and keep advice visibly separate from local safety decisions.
 - Publishing: fetch `origin/main` first, integrate without force pushing, stage explicit paths, and report the exact commit and test evidence.
