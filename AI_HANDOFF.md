@@ -1,14 +1,14 @@
 # AI development handoff — MT LINE Sticker Studio
 
-**Updated:** 2026-11-30 (Asia/Bangkok)
+**Updated:** 2026-12-27 (Asia/Bangkok)
 
-**Baseline:** `main` at or after `16155c3` (the 2026-11-30 work: speed, Unframed edges, UI audit, Thai interface, No.2 fixes). Confirm the current commit and worktree before continuing.
+**Baseline:** `main` at or after `3293ab0` (2026-12-27: settings in the program folder, portable folder, review safety fixes), plus the four guides listed below. Confirm the current commit and worktree before continuing.
 
 **Scope:** the Python sticker preparation application in `engine/`. The repository also holds sticker-set production documents and assets. A set's creative approval is not an Engine release decision.
 
 ## Start here
 
-1. Read this file, the [README](README.md), the [Thai user manual](docs/user/USER_MANUAL_TH.md) (start at "เริ่มใช้งานเร็ว" and "ข้อจำกัดที่รู้แล้ว"), and the most recent entries of the [QA report](docs/project/STUDIO_QA_REPORT.md).
+1. Read this file, the [technical guide](docs/TECHNICAL_GUIDE.md) (Thai: data flow, files, settings, launcher, tests, release), and the most recent entries of the [QA report](docs/project/STUDIO_QA_REPORT.md). The user-facing guides are the [user manual](docs/user/USER_MANUAL_TH.md) (F1; start at "เริ่มใช้งานเร็ว" and "ข้อจำกัดที่รู้แล้ว"), the [install guide](docs/user/INSTALL_TH.md) and [sharing with others](docs/user/SHARE_WITH_OTHERS_TH.md).
 2. Run `git status --short --branch` and `git log -1 --oneline` before editing. Preserve unrelated changes and user artwork.
 3. Use the repository-root `.venv`. On Windows, `Install.bat` sets up the application and `Start.bat` opens the Desktop. The owner runs the program through `Start.bat` and does not want an installer built unless asked.
    - Setup (`engine/tools/studio_launcher.ps1`, [design](docs/architecture/INSTALL_WORKFLOW_DESIGN.md)) never installs Python. It needs the `py` command with a 64-bit Python 3.12–3.14 (`$MaxMinor`) and installs the versions pinned in `engine/constraints-windows.txt`; setuptools is pinned in `engine/build-constraints-windows.txt`. A handled failure exits 3; Start.bat/Install.bat pause on any other non-zero code, which means the script could not run.
@@ -53,7 +53,7 @@ Batch processing copies a project snapshot into a Qt worker and dispatches enabl
   - Combo boxes carry their key as item data; never compare `currentText()` with English.
 - **Numbers:** the locale is `QLocale.C`, so digits are always 0–9. `test_thai_ui.py` fails if a Thai digit appears in UI source.
 - **Qt translator:** `translate()` must return `None` for unknown text. Returning `''` blanks every unlisted Qt string.
-- **Manual:** after editing `docs/user/*.md`, regenerate the HTML (`python -m line_sticker_pipeline.user_docs`). Manual labels must match the Thai screen text.
+- **Guides:** after editing `docs/user/USER_MANUAL_TH.md` or `STICKER_PROMPTS_TH.md`, regenerate the HTML (`python -m line_sticker_pipeline.user_docs`). Manual labels must match the Thai screen text; check a label exists in the source before naming it. The manual has one changelog ("มีอะไรใหม่") instead of dated headings. Install facts live in `INSTALL_TH.md`, internals in `docs/TECHNICAL_GUIDE.md`; keep all three in step when behaviour changes.
 - **Tests and the user's settings:** `engine/tests/conftest.py` redirects QSettings to a per-test INI. New UI modules that create QSettings must be added to its `_UI_MODULES` list.
 - **`project.update()` replaces job objects.** Re-fetch with `project.job(id)` after updating; stale references read old values.
 - **Scripts that start batch processing need an `if __name__ == '__main__':` guard.** Spawned workers re-import the main script; without the guard the script runs again inside every worker.
@@ -89,7 +89,7 @@ Batch processing copies a project snapshot into a Qt worker and dispatches enabl
   - Simple geometric tests could not separate this from real framed sheets (green-framed เข้น้อย).
   - Inspect therefore always offers the switch when Unframed is confident. With equal counts it asks the user to look for printed frame lines.
 
-## Evidence and release state (2026-11-30)
+## Evidence and release state (2026-12-27)
 
 | Gate | Status | Evidence / limit |
 |---|---|---|
@@ -101,7 +101,8 @@ Batch processing copies a project snapshot into a Qt worker and dispatches enabl
 | Visual review, คุณย่าของเรา No.2 (40) | **Reviewed, needs manual cleanup** | Sheets 1–4 clean. Sheet 5 (drop-shadow style): rim and joined shadows fixed (2026-12-17); small isolated shaded pockets remain and are reported for stickers 1, 2 and 4–8. |
 | Other sheet colours (green, blue…) | **NOT RUN** | Only magenta and purple-magenta sheets were tested with real sets. |
 | Live OpenRouter UI round-trip | **NOT CONCLUSIVE** | Mock / consent tests and Engine-level synthetic calls only. |
-| Fresh installer ZIP | **NOT BUILT (by request)** | The existing 0.3.1 ZIP (2026-09) predates all of this work. |
+| Fresh install on another PC | **NOT RUN** | The launcher was reviewed by reading and tested on this PC; the setuptools build pin and `--build-constraint` path have not run on a clean machine. No ZIP is built (by request); the 0.3.1 ZIP of 2026-09 is obsolete. |
+| Release time in About | `2026-12-17 08:45` | `release.RELEASED`; set it again before sharing this version. |
 | Human approval of sticker artwork | **Owner's decision** | Technical PASS never equals visual approval. |
 
 Useful commands, from the repository root:
@@ -117,12 +118,38 @@ Useful commands, from the repository root:
 
 ## Open work
 
-1. **Isolated shaded pockets (No.2 sheet 5).** They are reported per sticker, and the user can click them away with a background mark. Automatic removal still needs a signal beyond colour (for example region shape); do not reintroduce colour-only pocket removal. The picker click path was not driven by hand on the real sheet yet.
-2. **Test other sheet colours** with a real set before claiming the edge rules are general.
-3. **Unframed region editing before commit** (`UFS-REVIEW-UI`) is still backlog.
-4. **Small UX:** after closing the editor without saving, the status bar still says "ตรวจภาพล่าสุด แล้วบันทึกโปรเจกต์". Rare project-file validation errors are not translated.
-5. **`UI-INTEGRATION-QA`** in the [Kanban](docs/project/STUDIO_KANBAN.md): conclusive live OpenRouter consent-path evidence, if the owner wants AI assist.
-6. The historical `2.png` of เข้น้อยกลับบ้านครั้งแรก stays safely blocked at 7 of 8; investigate with source evidence rather than relaxing guards.
+From the team review of 2026-12-27 (group 1 is done in `3293ab0`); ask the owner before starting a group.
+
+1. **Group 2 — speed and convenience.**
+   - Keyboard shortcuts in the results view (approve / needs fix / next).
+   - Review progress such as "อนุมัติ 5/8" per sheet.
+   - A new project should start in the sheet style of the last project, not Grid.
+   - Editor defaults.
+   - Speed: 10–13 s per sheet; importing `openrouter_client` costs about 2.3 s even with AI off.
+   - Launcher: the 3 s early-crash window. A slow PC that crashes later shows nothing. Needs a ready signal from the program.
+2. **Group 3 — features.**
+   - LINE package export from the UI (`packaging.py` exists but is not wired). Main/tab are currently made from the 370×320 image, and a manifest ends up inside the ZIP.
+   - Set overview screen and chat-background preview.
+   - Optional automatic white outline.
+   - Restore an older revision.
+3. **Group 4 — housekeeping.**
+   - Manual cleanup is done (2026-12-27).
+   - Move `.env` into `settings/`, which needs a migration.
+   - Windows CI on Python 3.14.
+   - Docs that are out of scope for the program.
+   - Old scripts `engine/tools/build_windows.ps1` (PyInstaller), `run_desktop_windows.ps1` and `test_windows.ps1`.
+4. **Engine quality.**
+   - Grid mode leaves a sheet-colour fringe (`edge_spill_radius=0`).
+   - Grid sheets with white cells are not stopped the way white Unframed sheets are.
+   - `edge_review.py` only flags a cyan fringe.
+5. **Isolated shaded pockets (No.2 sheet 5).** They are reported per sticker, and the user can click them away with a background mark. Automatic removal needs a signal beyond colour; do not reintroduce colour-only pocket removal.
+6. **Test other sheet colours** (green, blue) with a real set before claiming the edge rules are general.
+7. **Smaller items.**
+   - Unframed region editing before commit (`UFS-REVIEW-UI`).
+   - Status bar text after closing the editor without saving.
+   - Untranslated rare project-file errors.
+   - Conclusive live OpenRouter UI evidence (`UI-INTEGRATION-QA`).
+   - The historical `2.png` of เข้น้อยกลับบ้านครั้งแรก stays blocked at 7 of 8. Investigate with source evidence; do not relax the guards.
 
 ## Workspace and safety boundaries
 

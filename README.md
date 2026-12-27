@@ -5,13 +5,13 @@ Windows quick start: double-click `Start.bat`; the first time it asks to install
 
 Input: sticker sheets either with printed frames (Grid mode) or without frames, i.e. white die-cut outlines on a flat sheet colour (Unframed mode). Output: individually validated transparent PNG stickers, prepared 370×320 plus natural cut, exported as a reviewed collection after per-sticker approval.
 
-The Desktop is a Thai-language batch workspace (Arabic digits throughout). Users start with the [Thai manual](docs/user/USER_MANUAL_TH.md), section "เริ่มใช้งานเร็ว", which is also opened by F1. Behaviour in brief:
+The Desktop is a Thai-language batch workspace (Arabic digits throughout). Guides (Thai): [user manual](docs/user/USER_MANUAL_TH.md) (also opened by F1; start at "เริ่มใช้งานเร็ว"), [install guide](docs/user/INSTALL_TH.md), [sharing with others](docs/user/SHARE_WITH_OTHERS_TH.md) and the [technical guide](docs/TECHNICAL_GUIDE.md). Behaviour in brief:
 - Run selected / Run all, Retry failed, Resume pending, Cancel at sheet boundaries; the output folder is asked once per project.
 - Inspect shows counts and Unframed masks, and offers switching a sheet to Unframed.
 - The image editor has selection, brush, colour replacement, transparency, a Pen path and a "ลายละเอียด" (texture) colour pick; saving creates a new revision.
 - Export requires every enabled sheet to be completed and every sticker approved.
 
-Real-set results, limits and evidence are in the [QA report](docs/project/STUDIO_QA_REPORT.md). The published 0.3.1 ZIP predates the 2026-11 work, including the Thai interface. For another developer or AI taking over, start with the [AI development handoff](AI_HANDOFF.md). See also the [Batch workspace guide](docs/project/BATCH_WORKSPACE_GUIDE.md), [requirements](docs/project/STUDIO_REQUIREMENTS.md) and [Kanban](docs/project/STUDIO_KANBAN.md).
+Real-set results, limits and evidence are in the [QA report](docs/project/STUDIO_QA_REPORT.md). For another developer or AI taking over, start with the [AI development handoff](AI_HANDOFF.md). See also the [Batch workspace guide](docs/project/BATCH_WORKSPACE_GUIDE.md), [requirements](docs/project/STUDIO_REQUIREMENTS.md) and [Kanban](docs/project/STUDIO_KANBAN.md).
 
 Team and external communication: [Architecture, pipelines, sequence diagrams and data contracts](docs/architecture/README.md) (CURRENT implementation and TARGET design are explicitly separated).
 
