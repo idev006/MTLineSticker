@@ -15,6 +15,7 @@ MTLineSticker\
   README-TH.txt                    วิธีติดตั้งสั้น ๆ
   engine\pyproject.toml            รายการแพ็กเกจ
   engine\constraints-windows.txt   รุ่นแพ็กเกจที่ทดสอบแล้ว
+  engine\build-constraints-windows.txt  รุ่นเครื่องมือสร้างแพ็กเกจ (setuptools)
   engine\tools\studio_launcher.ps1 ตัวติดตั้ง / เปิดโปรแกรม
   engine\src\                      โค้ดโปรแกรม (ไม่เอา __pycache__, *.egg-info)
   docs\user\                       คู่มือการใช้งาน (F1) คู่มือการติดตั้ง และตัวอย่างพรอมป์ต์ (ไม่เอาไฟล์คู่มือนี้)
@@ -52,7 +53,7 @@ $stage = Join-Path $env:TEMP 'MTLineSticker-share\MTLineSticker'
 $zip = Join-Path $out ('MTLineSticker-' + (Get-Date -Format 'yyyyMMdd') + '.zip')
 Remove-Item (Split-Path $stage) -Recurse -Force -ErrorAction SilentlyContinue
 robocopy $src $stage Start.bat Install.bat README-TH.txt /NJH /NJS /NFL /NDL | Out-Null
-robocopy "$src\engine" "$stage\engine" pyproject.toml constraints-windows.txt /NJH /NJS /NFL /NDL | Out-Null
+robocopy "$src\engine" "$stage\engine" pyproject.toml constraints-windows.txt build-constraints-windows.txt /NJH /NJS /NFL /NDL | Out-Null
 robocopy "$src\engine\tools" "$stage\engine\tools" studio_launcher.ps1 /NJH /NJS /NFL /NDL | Out-Null
 robocopy "$src\engine\src" "$stage\engine\src" /E /XD __pycache__ *.egg-info /NJH /NJS /NFL /NDL | Out-Null
 robocopy "$src\docs\user" "$stage\docs\user" *.html *.md /XF SHARE_WITH_OTHERS_TH.md /NJH /NJS /NFL /NDL | Out-Null
